@@ -1,1 +1,15 @@
-{"markets": {}, "last_daily": null}
+{
+ "last_daily": null,
+ "markets": {
+  "VN": {
+   "alerting": false,
+   "fail_streak": 0,
+   "kinds": [],
+   "last_alert": null,
+   "last_check": "2026-12-11T07:15:24+00:00",
+   "prices": {},
+   "since": null,
+   "vpn_fail_streak": 1
+  }
+ }
+}
