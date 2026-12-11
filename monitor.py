@@ -1,0 +1,390 @@
+"""Bot giám sát block lowfare ("Ưu đãi") trên trang chủ vietjetair.com theo từng thị trường.
+
+Hai lệnh:
+  python monitor.py check --market VN [--proxy http://127.0.0.1:8801] --out results
+  python monitor.py alert --results results --state state/state.json
+
+`check` mở trang bằng Chromium (qua proxy VPN của nước đó), chấm các điều kiện sự cố,
+ghi results/<CODE>.json và ảnh results/<CODE>.png.
+`alert` đọc mọi kết quả, so với lần chạy trước (state.json) và gửi Telegram khi cần.
+
+Không in IP, mật khẩu hay token ra log: repo này public.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+import requests
+import yaml
+
+SITE = "https://www.vietjetair.com"
+BOT_UA_SUFFIX = " VietjetLowfareMonitor/1.0"
+# Thẻ deal: link đặt vé do widget Leadr sinh ra, có đủ 2 tham số này.
+CARD_SELECTOR = 'a[href*="departAirport="][href*="refCode="]'
+PRICE_RE = re.compile(r"([\d][\d.,\s]*)\s*([A-Z]{3})\b|([A-Z]{3})\s*([\d][\d.,\s]*)")
+LEADR_API = "useleadr.com/api/widget-home"
+
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+SEVERITY_VI = {"critical": "NGHIÊM TRỌNG", "high": "CAO", "medium": "TRUNG BÌNH", "low": "THẤP"}
+
+ROOT = Path(__file__).resolve().parent
+
+
+# ---------------------------------------------------------------- config
+def load_config(path: Path | None = None) -> dict:
+    cfg = yaml.safe_load((path or ROOT / "markets.yml").read_text(encoding="utf-8"))
+    defaults = cfg.get("defaults", {})
+    markets = {}
+    for m in cfg["markets"]:
+        merged = {**defaults, **m}
+        markets[m["code"]] = merged
+    return {"defaults": defaults, "markets": markets}
+
+
+def parse_price(text: str) -> tuple[float | None, str | None]:
+    m = PRICE_RE.search(text or "")
+    if not m:
+        return None, None
+    num, cur = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+    digits = re.sub(r"[^\d]", "", num)
+    # Giá có phần thập phân ("1,234.50 USD"): bỏ 2 số cuối nếu dấu cuối là phân cách thập phân.
+    if re.search(r"[.,]\d{2}\s*$", num.strip()) and not re.search(r"[.,]\d{3}\s*$", num.strip()):
+        value = float(digits) / 100
+    else:
+        value = float(digits) if digits else None
+    return value, cur
+
+
+# ---------------------------------------------------------------- check
+def exit_country(context) -> str | None:
+    """Quốc gia của IP thoát ra (qua cùng proxy). Không trả về IP."""
+    for url, key in (("https://ipinfo.io/json", "country"), ("https://ipapi.co/json/", "country_code")):
+        try:
+            r = context.request.get(url, timeout=15000)
+            if r.ok:
+                return (r.json().get(key) or "").upper() or None
+        except Exception:
+            continue
+    return None
+
+
+def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = True) -> dict:
+    from playwright.sync_api import sync_playwright, TimeoutError as PwTimeout
+
+    code = market["code"]
+    url = SITE + market.get("path", "/")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shot = out_dir / f"{code}.png"
+    result = {
+        "market": code,
+        "name": market.get("name", code),
+        "url": url,
+        "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "expect_lowfare": market.get("expect_lowfare", True),
+        "exit_country": None,
+        "vpn_ok": None,
+        "http_status": None,
+        "api": {"calls": 0, "statuses": [], "country_param": None},
+        "cards": [],
+        "block_seconds": None,
+        "issues": [],
+        "screenshot": None,
+    }
+
+    def issue(kind: str, severity: str, detail: str):
+        result["issues"].append({"kind": kind, "severity": severity, "detail": detail})
+
+    launch = {"headless": headless}
+    if os.environ.get("CHROME_PATH"):
+        launch["executable_path"] = os.environ["CHROME_PATH"]
+    if proxy:
+        launch["proxy"] = {"server": proxy}
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(**launch)
+        probe = browser.new_page()
+        base_ua = probe.evaluate("navigator.userAgent").replace("HeadlessChrome", "Chrome")
+        probe.close()
+        context = browser.new_context(
+            user_agent=base_ua + BOT_UA_SUFFIX,
+            viewport={"width": 1366, "height": 900},
+        )
+        try:
+            # 1) Xác minh VPN: IP thoát ra phải đúng nước.
+            if proxy:
+                result["exit_country"] = exit_country(context)
+                result["vpn_ok"] = result["exit_country"] == code
+                if not result["vpn_ok"]:
+                    issue("vpn", "low", f"VPN ra nước {result['exit_country'] or 'không rõ'}, không phải {code}. Bỏ qua kiểm tra website lượt này.")
+                    return result
+
+            page = context.new_page()
+            # Chặn ảnh/font để nhẹ băng thông (ảnh deal vẫn có thẻ <img>, chỉ không tải).
+            page.route(re.compile(r".*\.(png|jpe?g|webp|gif|woff2?|ttf|mp4)(\?.*)?$"), lambda r: r.abort())
+
+            def on_response(resp):
+                if LEADR_API in resp.url:
+                    result["api"]["calls"] += 1
+                    result["api"]["statuses"].append(resp.status)
+                    m = re.search(r"[?&]country=([A-Z]{2})", resp.url)
+                    if m:
+                        result["api"]["country_param"] = m.group(1)
+
+            page.on("response", on_response)
+
+            t0 = time.monotonic()
+            try:
+                resp = page.goto(url, wait_until="domcontentloaded", timeout=market["page_timeout_seconds"] * 1000)
+                result["http_status"] = resp.status if resp else None
+            except PwTimeout:
+                issue("page_down", "critical", f"Trang không tải được sau {market['page_timeout_seconds']} giây.")
+                return result
+            except Exception as e:  # lỗi mạng, DNS...
+                issue("page_down", "critical", f"Lỗi khi mở trang: {type(e).__name__}.")
+                return result
+
+            if result["http_status"] and result["http_status"] >= 400:
+                issue("page_down", "critical", f"Trang trả mã HTTP {result['http_status']}.")
+
+            # 2) Chờ block deal.
+            found = True
+            try:
+                page.wait_for_selector(CARD_SELECTOR, timeout=20000)
+                result["block_seconds"] = round(time.monotonic() - t0, 1)
+            except PwTimeout:
+                found = False
+            page.wait_for_timeout(1500)  # chờ đủ các thẻ render
+
+            cards = page.eval_on_selector_all(
+                CARD_SELECTOR,
+                """els => els.map(a => {
+                    const u = new URL(a.href);
+                    const spans = [...a.querySelectorAll('span')].filter(s => s.children.length === 0).map(s => s.textContent.trim()).filter(Boolean);
+                    return {from: u.searchParams.get('departAirport'), to: u.searchParams.get('arrivalAirport'),
+                            currency_param: u.searchParams.get('currency'), lang: u.searchParams.get('languageCode'),
+                            text: spans.join(' | '), visible: !!(a.offsetWidth || a.offsetHeight)};
+                })""",
+            )
+            for c in cards:
+                c["price"], c["price_currency"] = parse_price(c["text"])
+            result["cards"] = cards
+            visible = [c for c in cards if c["visible"]]
+
+            # 3) API Leadr.
+            bad = [s for s in result["api"]["statuses"] if s >= 400]
+            if bad:
+                issue("api_error", "high", f"API Leadr widget-home trả lỗi {sorted(set(bad))}.")
+            cp = result["api"]["country_param"]
+            if cp and cp != code:
+                issue("geo_mismatch", "medium", f"Website nhận diện thị trường là {cp}, không phải {code}.")
+
+            # 4) Chấm theo kỳ vọng hiển thị.
+            if market.get("expect_lowfare", True):
+                if not found or not visible:
+                    issue("block_missing", "critical", "Không thấy block lowfare trên trang chủ.")
+                elif len(visible) < market["min_cards"]:
+                    issue("block_few", "high", f"Block chỉ có {len(visible)} deal (tối thiểu {market['min_cards']}).")
+                for c in visible:
+                    route = f"{c['from']}-{c['to']}"
+                    if c["price"] is None or c["price"] <= 0:
+                        issue("price_invalid", "high", f"Chặng {route}: giá không hợp lệ ({c['text'][:80]}).")
+                    exp = (market.get("expected_currency") or "").strip()
+                    if exp and c["price_currency"] and c["price_currency"] != exp:
+                        issue("currency_wrong", "medium", f"Chặng {route}: hiển thị {c['price_currency']}, cần {exp}.")
+                    if c["price_currency"] and c["currency_param"] and c["price_currency"] != c["currency_param"]:
+                        issue("currency_mismatch", "medium", f"Chặng {route}: giá ghi {c['price_currency']} nhưng link đặt vé dùng {c['currency_param']}.")
+                if result["block_seconds"] and result["block_seconds"] > market["slow_seconds"]:
+                    issue("slow", "low", f"Block hiện sau {result['block_seconds']} giây (ngưỡng {market['slow_seconds']}).")
+            else:
+                if visible:
+                    issue("shown_restricted", "critical", f"Block lowfare ĐANG HIỆN {len(visible)} deal ở thị trường không được phép hiển thị.")
+
+            if result["issues"]:
+                page.screenshot(path=str(shot), full_page=False)
+                result["screenshot"] = str(shot)
+        finally:
+            context.close()
+            browser.close()
+    return result
+
+
+# ---------------------------------------------------------------- alert
+def telegram(method: str, data: dict, files: dict | None = None) -> bool:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        print(f"[telegram tắt] {method}: {data.get('text') or data.get('caption')}")
+        return False
+    data = {**data, "chat_id": chat, "parse_mode": "HTML"}
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{token}/{method}", data=data, files=files, timeout=30)
+        if not r.ok:
+            print(f"Telegram lỗi HTTP {r.status_code}", file=sys.stderr)
+        return r.ok
+    except requests.RequestException as e:
+        print(f"Telegram lỗi: {type(e).__name__}", file=sys.stderr)
+        return False
+
+
+def send(text: str, photo: str | None = None):
+    if photo and Path(photo).exists() and len(text) <= 1000:
+        with open(photo, "rb") as f:
+            if telegram("sendPhoto", {"caption": text}, {"photo": f}):
+                return
+    telegram("sendMessage", {"text": text, "disable_web_page_preview": "true"})
+
+
+def esc(s: str) -> str:
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def vn_time(iso: str) -> str:
+    t = dt.datetime.fromisoformat(iso).astimezone(dt.timezone(dt.timedelta(hours=7)))
+    return t.strftime("%H:%M %d/%m")
+
+
+def site_issues(res: dict) -> list[dict]:
+    return [i for i in res["issues"] if i["kind"] != "vpn"]
+
+
+def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind_minutes: int = 60,
+              daily_hour_vn: int = 8) -> dict:
+    cfg = load_config()
+    state = json.loads(state_path.read_text()) if state_path.exists() else {"markets": {}, "last_daily": None}
+    now = dt.datetime.now(dt.timezone.utc)
+    sent = []
+
+    for f in sorted(results_dir.glob("*.json")):
+        res = json.loads(f.read_text())
+        code = res["market"]
+        st = state["markets"].setdefault(code, {"fail_streak": 0, "alerting": False, "since": None,
+                                                 "last_alert": None, "kinds": [], "prices": {}, "vpn_fail_streak": 0})
+        # VPN hỏng: không kết luận gì về website.
+        if any(i["kind"] == "vpn" for i in res["issues"]):
+            st["vpn_fail_streak"] += 1
+            st["last_check"] = res["checked_at"]
+            if st["vpn_fail_streak"] == 3:
+                send(f"⚠️ <b>Lỗi VPN</b> – {esc(res['name'])}: 3 lượt liền không kết nối được NordVPN đúng nước. "
+                     f"Bot tạm không kiểm tra được thị trường này.")
+                sent.append(f"vpn:{code}")
+            continue
+        st["vpn_fail_streak"] = 0
+
+        # Giá nhảy bất thường so với lần trước (cùng chặng).
+        issues = site_issues(res)
+        new_prices = {}
+        for c in res.get("cards", []):
+            if c.get("price") and c.get("visible"):
+                key = f"{c['from']}-{c['to']}-{c.get('price_currency')}"
+                new_prices[key] = c["price"]
+                old = st["prices"].get(key)
+                lim = cfg["markets"].get(code, {}).get("price_jump_percent", 80)
+                if old and abs(c["price"] - old) / old * 100 > lim:
+                    issues.append({"kind": "price_jump", "severity": "low",
+                                   "detail": f"Chặng {c['from']}-{c['to']}: giá đổi từ {old:,.0f} sang {c['price']:,.0f} {c.get('price_currency') or ''}."})
+        st["prices"] = new_prices or st["prices"]
+        st["last_check"] = res["checked_at"]
+
+        serious = [i for i in issues if SEVERITY_ORDER[i["severity"]] <= SEVERITY_ORDER["medium"]]
+        minor = [i for i in issues if i["severity"] == "low"]
+        for i in minor:  # cảnh báo nhẹ: gửi 1 lần, không cần xác nhận
+            if i["kind"] not in st.get("minor_sent", []):
+                send(f"ℹ️ {esc(res['name'])} ({code}): {esc(i['detail'])}")
+                st.setdefault("minor_sent", []).append(i["kind"])
+        if not minor:
+            st["minor_sent"] = []
+
+        if serious:
+            st["fail_streak"] += 1
+            st["kinds"] = sorted({i["kind"] for i in serious})
+            st["since"] = st["since"] or res["checked_at"]
+            worst = min(serious, key=lambda i: SEVERITY_ORDER[i["severity"]])["severity"]
+            last = dt.datetime.fromisoformat(st["last_alert"]) if st["last_alert"] else None
+            due_first = not st["alerting"] and st["fail_streak"] >= confirm_runs
+            due_remind = st["alerting"] and last and (now - last).total_seconds() >= remind_minutes * 60
+            if due_first or due_remind:
+                head = "🔴 <b>SỰ CỐ</b>" if due_first else "🔁 <b>VẪN CHƯA KHẮC PHỤC</b>"
+                lines = [f"{head} [{SEVERITY_VI[worst]}] – {esc(res['name'])} ({code})",
+                         f"Trang: {esc(res['url'])}",
+                         f"Từ: {vn_time(st['since'])} (giờ VN)"]
+                lines += [f"• {esc(i['detail'])}" for i in serious[:8]]
+                send("\n".join(lines), res.get("screenshot"))
+                st["alerting"] = True
+                st["last_alert"] = now.isoformat(timespec="seconds")
+                sent.append(f"incident:{code}")
+        else:
+            if st["alerting"]:
+                mins = max(0, int((now - dt.datetime.fromisoformat(st["since"])).total_seconds() // 60))
+                send(f"✅ <b>ĐÃ HỒI PHỤC</b> – {esc(res['name'])} ({code}). Sự cố kéo dài khoảng {mins} phút.")
+                sent.append(f"recovered:{code}")
+            st.update({"fail_streak": 0, "alerting": False, "since": None, "kinds": [], "last_alert": None})
+
+    # Tin tóm tắt mỗi sáng: cho biết bot vẫn sống.
+    vn_now = now.astimezone(dt.timezone(dt.timedelta(hours=7)))
+    today = vn_now.date().isoformat()
+    if vn_now.hour == daily_hour_vn and state.get("last_daily") != today:
+        ms = state["markets"]
+        bad = [c for c, s in ms.items() if s.get("alerting")]
+        vpn = [c for c, s in ms.items() if s.get("vpn_fail_streak", 0) >= 3]
+        enabled = [c for c, m in cfg["markets"].items() if m.get("enabled", True)]
+        send(f"📋 <b>Báo cáo sáng {vn_now.strftime('%d/%m')}</b>\n"
+             f"Đang theo dõi {len(enabled)} thị trường.\n"
+             f"Đang có sự cố: {', '.join(bad) or 'không'}\n"
+             f"Lỗi VPN: {', '.join(vpn) or 'không'}")
+        state["last_daily"] = today
+        sent.append("daily")
+
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1, sort_keys=True))
+    return {"sent": sent}
+
+
+# ---------------------------------------------------------------- cli
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("--market", required=True)
+    c.add_argument("--proxy", default=None)
+    c.add_argument("--out", default="results")
+    c.add_argument("--headed", action="store_true")
+    a = sub.add_parser("alert")
+    a.add_argument("--results", default="results")
+    a.add_argument("--state", default="state/state.json")
+    sub.add_parser("list")
+    sub.add_parser("test-telegram")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "test-telegram":
+        ok = telegram("sendMessage", {"text": "✅ Bot giám sát lowfare đã kết nối Telegram thành công."})
+        print("Telegram OK" if ok else "Telegram LỖI: kiểm tra TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID")
+        return 0 if ok else 1
+
+    if args.cmd == "list":
+        for code, m in load_config()["markets"].items():
+            if m.get("enabled", True) and m.get("nord_country"):
+                print(f"{code}\t{m['nord_country']}")
+        return 0
+    if args.cmd == "check":
+        market = load_config()["markets"][args.market]
+        res = run_check(market, args.proxy, Path(args.out), headless=not args.headed)
+        Path(args.out, f"{args.market}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
+        # Log công khai: chỉ in tóm tắt, không in IP.
+        kinds = ",".join(i["kind"] for i in res["issues"]) or "ok"
+        print(f"{args.market}: {len([c for c in res['cards'] if c['visible']])} deal, {kinds}")
+        return 0
+    if args.cmd == "alert":
+        out = run_alert(Path(args.results), Path(args.state))
+        print("Đã gửi:", ", ".join(out["sent"]) or "không có")
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

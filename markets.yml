@@ -1,0 +1,44 @@
+# Danh sách thị trường cần giám sát.
+#   code:            mã quốc gia ISO-2 (dùng để so với IP thoát ra của VPN)
+#   name:            tên hiển thị trong cảnh báo
+#   nord_country:    tên quốc gia theo NordVPN/gluetun (SERVER_COUNTRIES). Để trống = không có server NordVPN.
+#   path:            trang cần mở (ngôn ngữ). "/" = trang mặc định.
+#   expect_lowfare:  true  = block "Ưu đãi" PHẢI hiện
+#                    false = block KHÔNG ĐƯỢC hiện (ví dụ Hàn Quốc, theo luật)
+#   expected_currency: tiền tệ phải thấy trên giá (để trống = chỉ ghi nhận, không cảnh báo)
+#   enabled:         false = tạm bỏ qua
+#
+# Cột expect_lowfare của các nước ngoài VN và KR đang là PHỎNG ĐOÁN, cần Alan xác nhận.
+
+defaults:
+  min_cards: 3            # ít hơn số này = sự cố "block thiếu deal"
+  slow_seconds: 10        # block hiện chậm hơn số giây này = "trang chậm"
+  page_timeout_seconds: 45
+  price_jump_percent: 80  # giá cùng chặng thay đổi quá % này so với lần trước = cảnh báo nhẹ
+
+markets:
+  - {code: VN, name: "Việt Nam",     nord_country: "Vietnam",        path: "/vi",    expect_lowfare: true,  expected_currency: VND, enabled: true}
+  - {code: KR, name: "Hàn Quốc",     nord_country: "South Korea",    path: "/ko",    expect_lowfare: false, expected_currency: "",  enabled: true}
+  - {code: TH, name: "Thái Lan",     nord_country: "Thailand",       path: "/th",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: JP, name: "Nhật Bản",     nord_country: "Japan",          path: "/ja",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: IN, name: "Ấn Độ",        nord_country: "India",          path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: AU, name: "Úc",           nord_country: "Australia",      path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: TW, name: "Đài Loan",     nord_country: "Taiwan",         path: "/zh-TW", expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: ID, name: "Indonesia",    nord_country: "Indonesia",      path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: LA, name: "Lào",          nord_country: "Laos",           path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: PH, name: "Philippines",  nord_country: "Philippines",    path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: KH, name: "Campuchia",    nord_country: "Cambodia",       path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: KZ, name: "Kazakhstan",   nord_country: "Kazakhstan",     path: "/ru",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: HK, name: "Hồng Kông",    nord_country: "Hong Kong",      path: "/zh-TW", expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: SG, name: "Singapore",    nord_country: "Singapore",      path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: MY, name: "Malaysia",     nord_country: "Malaysia",       path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: AE, name: "UAE",          nord_country: "United Arab Emirates", path: "/en", expect_lowfare: true, expected_currency: "", enabled: true}
+  - {code: MM, name: "Myanmar",      nord_country: "Myanmar",        path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: CZ, name: "Séc",          nord_country: "Czech Republic", path: "/cs",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: LK, name: "Sri Lanka",    nord_country: "Sri Lanka",      path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: MV, name: "Maldives",     nord_country: "Maldives",       path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  - {code: MN, name: "Mông Cổ",      nord_country: "Mongolia",       path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true}
+  # NordVPN không có server ở 3 nơi dưới, tạm tắt.
+  - {code: CN, name: "Trung Quốc",   nord_country: "",               path: "/zh-CN", expect_lowfare: true,  expected_currency: "",  enabled: false}
+  - {code: RU, name: "Nga",          nord_country: "",               path: "/ru",    expect_lowfare: true,  expected_currency: "",  enabled: false}
+  - {code: MO, name: "Macau",        nord_country: "",               path: "/zh-TW", expect_lowfare: true,  expected_currency: "",  enabled: false}

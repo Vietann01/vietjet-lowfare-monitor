@@ -1,0 +1,65 @@
+name: lowfare-monitor
+
+on:
+  schedule:
+    - cron: "*/20 * * * *"   # 20 phút/lần (GitHub có thể trễ vài phút lúc cao điểm)
+  workflow_dispatch:
+    inputs:
+      markets:
+        description: "Chỉ chạy vài nước, ví dụ: VN KR JP (để trống = tất cả)"
+        required: false
+      telegram_test:
+        description: "Chỉ gửi tin nhắn thử Telegram, không kiểm tra website"
+        type: boolean
+        default: false
+
+concurrency:
+  group: lowfare-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # để commit state/state.json (giữ trạng thái + giữ repo "hoạt động")
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Cài thư viện
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+          docker pull -q qmcgaw/gluetun:v3
+
+      - name: Gửi tin nhắn thử Telegram
+        if: ${{ github.event.inputs.telegram_test == 'true' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python monitor.py test-telegram
+
+      - name: Kiểm tra các thị trường
+        if: ${{ github.event.inputs.telegram_test != 'true' }}
+        env:
+          NORDVPN_USER: ${{ secrets.NORDVPN_USER }}
+          NORDVPN_PASS: ${{ secrets.NORDVPN_PASS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MARKETS: ${{ github.event.inputs.markets }}
+        run: bash run_all.sh
+
+      - name: Lưu trạng thái
+        if: always()
+        run: |
+          git config user.name "lowfare-bot"
+          git config user.email "lowfare-bot@users.noreply.github.com"
+          git add state/state.json
+          git diff --cached --quiet || git commit -q -m "state: $(date -u +%FT%TZ)"
+          git push -q || echo "push state thất bại (sẽ thử lại lượt sau)"
