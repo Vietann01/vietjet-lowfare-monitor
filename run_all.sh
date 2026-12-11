@@ -10,6 +10,15 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
+missing=()
+for v in NORDVPN_USER NORDVPN_PASS TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+  [[ -z "${!v:-}" ]] && missing+=("$v")
+done
+if (( ${#missing[@]} )); then
+  echo "::error::THIẾU SECRET: ${missing[*]}. Vào Settings > Secrets and variables > Actions để thêm (đúng tên, viết hoa)."
+  exit 1
+fi
+
 BATCH="${BATCH:-6}"
 RESULTS=results
 rm -rf "$RESULTS" && mkdir -p "$RESULTS"
@@ -58,6 +67,8 @@ while (( i < ${#ROWS[@]} )); do
       if wait_vpn "$code"; then
         python monitor.py check --market "$code" --proxy "http://127.0.0.1:${PORTS[$code]}" --out "$RESULTS"
       else
+        echo "$code: gluetun không sẵn sàng. Log gluetun (lỗi gần nhất):"
+        docker logs --tail 5 "gt_$code" 2>&1 | grep -iE "error|auth|fail" | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g' || true
         # Không có VPN: vẫn ghi kết quả "lỗi VPN" để bước alert đếm.
         python - "$code" "$RESULTS" <<'PY'
 import json, sys, datetime as dt
