@@ -81,8 +81,8 @@ fi
 echo "Thị trường: ${#ROWS[@]}"
 
 VPN_PROTOCOL="${VPN_PROTOCOL:-tcp}"   # tcp (ổn định hơn trên GitHub) hoặc udp
-VPN_TRY_SECONDS="${VPN_TRY_SECONDS:-50}" # mỗi lần thử 1 server; quá hạn thì đổi server khác
-VPN_TRIES="${VPN_TRIES:-4}"              # số server thử tối đa cho mỗi nước
+VPN_TRY_SECONDS="${VPN_TRY_SECONDS:-25}" # mỗi lần thử 1 server; quá hạn thì đổi server khác (server tốt lên trong ~1-5s)
+VPN_TRIES="${VPN_TRIES:-6}"              # số server thử tối đa cho mỗi nước
 echo "VPN: NordVPN $([[ $VPN_TYPE == wireguard ]] && echo WireGuard/NordLynx || echo OpenVPN/$VPN_PROTOCOL), thử tối đa $VPN_TRIES server x ${VPN_TRY_SECONDS}s mỗi nước"
 
 start_vpn() { # $1=code $2=country $3=port
@@ -118,6 +118,10 @@ wait_vpn() { # $1=code $2=country $3=port
       proxy_ok "$3" && { echo "$1: VPN đã kết nối (lần $try)"; VPN_TRY_USED=$try; return 0; }
       s=$(docker inspect -f '{{.State.Status}}' "gt_$1" 2>/dev/null || echo gone)
       [[ "$s" == exited || "$s" == dead || "$s" == gone ]] && break
+      if docker logs --tail 20 "gt_$1" 2>&1 | grep -q "country specified is not valid"; then
+        echo "::error::$1: NordVPN không có server ở nước '$2'. Tắt nước này trong markets.yml."
+        return 1
+      fi
       if docker logs --tail 20 "gt_$1" 2>&1 | grep -q AUTH_FAILED; then
         echo "::error::$1: NordVPN báo AUTH_FAILED: sai NORDVPN_USER/NORDVPN_PASS (phải là Service credentials)."
         return 1

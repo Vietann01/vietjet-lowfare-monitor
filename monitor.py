@@ -246,7 +246,8 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
                 issue("page_down", "critical", f"Trang không tải được sau {market['page_timeout_seconds']} giây.")
                 return result
             except Exception as e:  # lỗi mạng, DNS...
-                issue("page_down", "critical", f"Lỗi khi mở trang: {type(e).__name__}.")
+                msg = re.sub(r"\b\d{1,3}(\.\d{1,3}){3}\b", "x.x.x.x", str(e).splitlines()[0] if str(e) else "")[:120]
+                issue("page_down", "critical", f"Lỗi khi mở trang: {type(e).__name__} {msg}".strip() + ".")
                 return result
 
             if result["http_status"] and result["http_status"] >= 400:
@@ -346,8 +347,8 @@ def telegram(method: str, data: dict, files: dict | None = None) -> bool:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     chat = os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
-        print(f"[telegram tắt] {method}: {data.get('text') or data.get('caption')}")
-        return False
+        print(f"[telegram tắt] {method}: {data.get('text') or data.get('caption') or ''}")
+        return True  # đang tắt (benchtest/chạy thử): coi như đã gửi, không thử cách gửi khác
     data = {**data, "chat_id": chat, "parse_mode": "HTML"}
     try:
         r = requests.post(f"https://api.telegram.org/bot{token}/{method}", data=data, files=files, timeout=30)
@@ -510,6 +511,11 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
         st["prices"] = new_prices or st["prices"]
         st["last_check"] = res["checked_at"]
 
+        if not cfg["markets"].get(code, {}).get("alert", True):
+            # Thị trường đang ở chế độ "chỉ theo dõi": vẫn có trong báo cáo sáng / báo cáo theo yêu cầu,
+            # nhưng không gửi cảnh báo sự cố (chờ xác nhận hiển thị chuẩn của thị trường này).
+            st.update({"fail_streak": 0, "alerting": False, "since": None, "kinds": [], "last_alert": None})
+            continue
         serious = [i for i in issues if SEVERITY_ORDER[i["severity"]] <= SEVERITY_ORDER["medium"]]
         minor = [i for i in issues if i["severity"] == "low"]
         for i in minor:  # cảnh báo nhẹ: gửi 1 lần, không cần xác nhận
