@@ -31,8 +31,8 @@ markets:
   - {code: TW, name: "Đài Loan",     nord_country: "Taiwan",         path: "/zh-TW", expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
   - {code: ID, name: "Indonesia",    nord_country: "Indonesia",      path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
   - {code: PH, name: "Philippines",  nord_country: "Philippines",    path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
-  - {code: KH, name: "Campuchia",    nord_country: "Cambodia",       path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: false}  # 3/3 lượt benchtest không nối được NordVPN
-  - {code: KZ, name: "Kazakhstan",   nord_country: "Kazakhstan",     path: "/ru",    expect_lowfare: true,  expected_currency: "",  enabled: false}  # 3/3 lượt benchtest không nối được NordVPN
+  - {code: KH, name: "Campuchia",    nord_country: "Cambodia",       path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}  # 21/12: thử lại qua WireGuard nối được ngay (lỗi cũ do vượt giới hạn thiết bị Nord)
+  - {code: KZ, name: "Kazakhstan",   nord_country: "Kazakhstan",     path: "/ru",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}  # 21/12: thử lại qua WireGuard nối được ngay (lỗi cũ do vượt giới hạn thiết bị Nord)
   - {code: HK, name: "Hồng Kông",    nord_country: "Hong Kong",      path: "/zh-TW", expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
   - {code: SG, name: "Singapore",    nord_country: "Singapore",      path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
   - {code: MY, name: "Malaysia",     nord_country: "Malaysia",       path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
