@@ -15,7 +15,7 @@ const DEFAULT_REPO = "Vietann01/vietjet-lowfare-monitor";
 const WORKFLOW = "monitor.yml";
 
 export default {
-  // Nhịp chính của bot: Cloudflare Cron Trigger (*/20 * * * *) gọi lượt kiểm tra định kỳ.
+  // Nhịp chính của bot: Cloudflare Cron Trigger (0 * * * *, mỗi giờ) gọi lượt kiểm tra định kỳ.
   // Lịch "schedule" của GitHub rất hay bị bỏ/trễ hàng giờ nên chỉ dùng làm dự phòng.
   async scheduled(event, env, ctx) {
     const repo = env.GITHUB_REPO || DEFAULT_REPO;

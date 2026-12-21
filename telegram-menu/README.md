@@ -6,7 +6,7 @@ Gõ `/menu` trong chat với bot để hiện bảng nút có tất cả thị t
 - Bấm **🔎 Kiểm tra tất cả + báo cáo** để bot kiểm tra mọi thị trường (khoảng 10–15 phút). Báo cáo gồm danh sách "Cần điều chỉnh", có lỗi cụ thể từng thị trường, kèm album ảnh bằng chứng.
 - Gõ `/all` để kiểm tra tất cả, gõ `/id` để xem Chat ID.
 
-Lượt kiểm tra bấm từ menu **không ảnh hưởng** cảnh báo tự động 20 phút/lần, kể cả bộ đếm lỗi và việc nhắc lại sau 2 giờ.
+Lượt kiểm tra bấm từ menu **không ảnh hưởng** cảnh báo tự động 60 phút/lần, kể cả bộ đếm lỗi và việc nhắc lại sau 2 giờ.
 
 ## Cách hoạt động (miễn phí, không cần server)
 
@@ -47,13 +47,13 @@ Nếu trang hiện `setWebhook: {"ok":true,...}` là đã xong. Vào Telegram, g
 
 > Nếu muốn dùng menu trong một nhóm Telegram: thêm bot vào nhóm, gõ `/id` trong nhóm để lấy Chat ID (thường bắt đầu bằng `-100`), rồi thêm Chat ID đó vào `ALLOWED_CHAT_IDS`.
 
-### 4. Bật nhịp kiểm tra 20 phút/lần (BẮT BUỘC trước khi vận hành)
+### 4. Bật nhịp kiểm tra 60 phút/lần (BẮT BUỘC trước khi vận hành)
 Lịch tự chạy của GitHub rất hay bị bỏ lượt (đo được: có ngày chỉ 3–4 lượt thay vì 72 lượt), nên Worker này làm "đồng hồ" chính:
 1. Trong Worker `lowfare-menu`, vào **Settings > Triggers > Cron Triggers** (hoặc *Trigger Events*), bấm **Add**.
-2. Nhập biểu thức `*/20 * * * *` rồi lưu.
-3. Kiểm tra: khoảng 20 phút sau, tab *Actions* trên GitHub có lượt `lowfare-monitor` mới (sự kiện `workflow_dispatch`).
+2. Nhập biểu thức `0 * * * *` (đầu mỗi giờ) rồi lưu.
+3. Kiểm tra: sau mốc đầu giờ kế tiếp, tab *Actions* trên GitHub có lượt `lowfare-monitor` mới (sự kiện `workflow_dispatch`).
 
-Lịch của GitHub vẫn giữ làm dự phòng: lượt đó tự bỏ qua nếu vừa có lượt kiểm tra trong 15 phút gần nhất.
+Lịch của GitHub vẫn giữ làm dự phòng: chạy lệch sang phút :30, tự bỏ qua nếu vừa có lượt kiểm tra trong 50 phút gần nhất.
 
 ## Bảo mật
 - Chỉ những chat có trong `ALLOWED_CHAT_IDS` mới bấm chạy được. Người lạ sẽ bị từ chối.

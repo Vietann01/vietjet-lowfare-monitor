@@ -522,9 +522,11 @@ def run_report(results_dir: Path, requested_by: str = "") -> None:
     send_album(report_album(results))
 
 
-def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind_minutes: int = 120,
+def run_alert(results_dir: Path, state_path: Path, confirm_runs: int | None = None, remind_minutes: int = 120,
               daily_hour_vn: int = 8, now: dt.datetime | None = None) -> dict:
     cfg = load_config()
+    if confirm_runs is None:  # số lượt lỗi liên tiếp mới báo (markets.yml > defaults > confirm_runs)
+        confirm_runs = int(cfg["defaults"].get("confirm_runs", 2))
     state = json.loads(state_path.read_text()) if state_path.exists() else {"markets": {}, "last_daily": None}
     now = now or dt.datetime.now(dt.timezone.utc)
     sent = []
@@ -582,7 +584,8 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
             worst = min(serious, key=lambda i: SEVERITY_ORDER[i["severity"]])["severity"]
             last = dt.datetime.fromisoformat(st["last_alert"]) if st["last_alert"] else None
             due_first = not st["alerting"] and st["fail_streak"] >= confirm_runs
-            due_remind = st["alerting"] and last and (now - last).total_seconds() >= remind_minutes * 60
+            # Trừ 10 phút dung sai: lịch theo giờ có thể đến sớm vài phút, tránh nhắc trễ thêm 1 giờ.
+            due_remind = st["alerting"] and last and (now - last).total_seconds() >= (remind_minutes - 10) * 60
             if due_first or due_remind:
                 head = "🔴 <b>SỰ CỐ</b>" if due_first else "🔁 <b>VẪN CHƯA KHẮC PHỤC</b>"
                 lines = [f"{head} [{SEVERITY_VI[worst]}] – {esc(res['name'])} ({code})",

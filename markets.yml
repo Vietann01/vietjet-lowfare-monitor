@@ -18,7 +18,8 @@ defaults:
   min_cards: 3            # ít hơn số này = sự cố "block thiếu deal"
   slow_seconds: 20        # block hiện chậm hơn số giây này = "trang chậm" (số đo gồm ~5s chờ/cuộn của bot)
   page_timeout_seconds: 45
-  price_jump_percent: 80  # giá cùng chặng thay đổi quá % này so với lần trước = cảnh báo nhẹ
+  price_jump_percent: 80
+  confirm_runs: 1         # lỗi bao nhiêu lượt liên tiếp mới báo. Nhịp 60 phút: 1 = báo trong ~1 giờ; 2 = ít báo nhầm hơn nhưng chậm tới ~2 giờ  # giá cùng chặng thay đổi quá % này so với lần trước = cảnh báo nhẹ
 
 markets:
   - {code: VN, name: "Việt Nam",     nord_country: "Vietnam",        path: "/vi",    expect_lowfare: true,  expected_currency: VND, enabled: true, alert: true}

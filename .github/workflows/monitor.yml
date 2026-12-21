@@ -3,9 +3,9 @@ name: lowfare-monitor
 on:
   schedule:
     # Lịch của GitHub chỉ là DỰ PHÒNG: thực tế GitHub bỏ/trễ rất nhiều lượt (có ngày chỉ 3-4 lượt).
-    # Nhịp chính 20 phút/lần do Cloudflare Worker gọi workflow_dispatch (xem telegram-menu/README.md).
-    # Lượt cron này tự bỏ qua nếu vừa có lượt kiểm tra trong 15 phút gần nhất.
-    - cron: "*/20 * * * *"
+    # Nhịp chính 60 phút/lần (phút :00) do Cloudflare Worker gọi workflow_dispatch (xem telegram-menu/README.md).
+    # Lượt cron dự phòng chạy lệch sang phút :30 và tự bỏ qua nếu vừa có lượt kiểm tra trong 50 phút gần nhất.
+    - cron: "30 * * * *"
   workflow_dispatch:
     inputs:
       markets:
@@ -75,7 +75,7 @@ jobs:
               age = (dt.datetime.now(dt.timezone.utc) - last).total_seconds() / 60
           except Exception:
               age = 999
-          print(f"skip={'true' if age < 15 else 'false'}")
+          print(f"skip={'true' if age < 50 else 'false'}")
           print(f"Lượt kiểm tra gần nhất cách đây {age:.0f} phút", file=__import__('sys').stderr)
           PY
 

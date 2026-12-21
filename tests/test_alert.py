@@ -1,7 +1,7 @@
 """Kiểm thử logic cảnh báo (không cần mạng, không gửi Telegram thật).
 
 Chạy: python tests/test_alert.py
-Mô phỏng nhiều lượt 20 phút với kết quả giả, kiểm tra: xác nhận 2 lượt, không gửi trùng,
+Mô phỏng nhiều lượt 20 phút với kết quả giả, kiểm tra: xác nhận 1 hoặc 2 lượt, không gửi trùng,
 nhắc lại sau 2 giờ, báo hồi phục, lỗi VPN, báo cáo sáng.
 """
 import datetime as dt
@@ -45,7 +45,7 @@ class Sim:
         self.res = self.dir / "results"
         self.now = start
 
-    def run(self, *results, minutes=20):
+    def run(self, *results, minutes=20, confirm=2):
         self.res.mkdir(exist_ok=True)
         for f in self.res.glob("*.json"):
             f.unlink()
@@ -53,7 +53,7 @@ class Sim:
             r = {**r, "checked_at": self.now.isoformat(timespec="seconds")}
             (self.res / f"{r['market']}.json").write_text(json.dumps(r))
         SENT.clear()
-        out = monitor.run_alert(self.res, self.state, now=self.now)["sent"]
+        out = monitor.run_alert(self.res, self.state, confirm_runs=confirm, now=self.now)["sent"]
         self.now += dt.timedelta(minutes=minutes)
         return out
 
@@ -72,6 +72,16 @@ def test_incident_lifecycle():
     assert any("VẪN CHƯA KHẮC PHỤC" in m for m in SENT)
     assert s.run(result("VN"), result("JP")) == ["recovered:VN"]
     assert s.run(result("VN"), result("JP")) == []
+
+
+def test_confirm_one_run_hourly():
+    s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
+    s.run(result("VN"), minutes=60, confirm=1)
+    missing = [("block_missing", "critical")]
+    assert s.run(result("VN", missing, []), minutes=60, confirm=1) == ["incident:VN"]   # báo ngay lượt đầu
+    assert s.run(result("VN", missing, []), minutes=58, confirm=1) == []                # 1 giờ: chưa nhắc
+    assert s.run(result("VN", missing, []), minutes=60, confirm=1) == ["incident:VN"]   # ~2 giờ (118'): nhắc lại
+    assert s.run(result("VN"), minutes=60, confirm=1) == ["recovered:VN"]
 
 
 def test_flap_no_alert():
