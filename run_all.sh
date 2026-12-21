@@ -26,6 +26,35 @@ export NORDVPN_USER NORDVPN_PASS
 # Chỉ in độ dài và dạng, KHÔNG in nội dung, để kiểm tra đã dán đúng loại tài khoản chưa.
 echo "NORDVPN_USER: ${#NORDVPN_USER} ký tự$([[ "$NORDVPN_USER" == *@* ]] && echo ', CÓ dấu @ (đây là email, SAI: phải dùng Service credentials)'); NORDVPN_PASS: ${#NORDVPN_PASS} ký tự"
 
+# Tùy chọn: NORDVPN_TOKEN (Nord Account > NordVPN > Set up manually > Access token).
+# Có token thì hỏi thẳng API của NordVPN lấy service credentials + khóa NordLynx (WireGuard):
+# vừa kiểm tra được tài khoản, vừa dùng được WireGuard (nhanh, ổn định hơn OpenVPN).
+WG_KEY=""
+if [[ -n "${NORDVPN_TOKEN:-}" ]]; then
+  NORDVPN_TOKEN="$(printf '%s' "$NORDVPN_TOKEN" | tr -d '[:space:]')"
+  api=$(curl -s -m 20 -w '\n%{http_code}' -u "token:$NORDVPN_TOKEN" https://api.nordvpn.com/v1/users/services/credentials)
+  http="${api##*$'\n'}"; body="${api%$'\n'*}"
+  if [[ "$http" == 200 ]]; then
+    mapfile -t CR < <(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("username","")); print(d.get("password","")); print(d.get("nordlynx_private_key",""))')
+    for x in "${CR[@]}"; do [[ -n "$x" ]] && echo "::add-mask::$x"; done
+    if [[ -n "${CR[0]:-}" ]]; then
+      [[ "${CR[0]}" == "$NORDVPN_USER" ]] && u_ok="KHỚP" || u_ok="KHÔNG KHỚP"
+      [[ "${CR[1]}" == "$NORDVPN_PASS" ]] && p_ok="KHỚP" || p_ok="KHÔNG KHỚP"
+      echo "API NordVPN: tài khoản hợp lệ. So với secret: NORDVPN_USER $u_ok, NORDVPN_PASS $p_ok. Dùng giá trị lấy từ API."
+      NORDVPN_USER="${CR[0]}"; NORDVPN_PASS="${CR[1]}"; export NORDVPN_USER NORDVPN_PASS
+    fi
+    WG_KEY="${CR[2]:-}"
+  else
+    echo "::warning::API NordVPN trả về HTTP $http với NORDVPN_TOKEN (token sai/hết hạn, hoặc tài khoản không còn gói NordVPN). Dùng NORDVPN_USER/PASS."
+    printf '%s' "$body" | head -c 300; echo
+  fi
+fi
+VPN_TYPE="${VPN_TYPE:-}"
+[[ -z "$VPN_TYPE" || "$VPN_TYPE" == auto ]] && { [[ -n "$WG_KEY" ]] && VPN_TYPE=wireguard || VPN_TYPE=openvpn; }
+if [[ "$VPN_TYPE" == wireguard && -z "$WG_KEY" ]]; then
+  echo "::warning::Chưa có khóa NordLynx (cần secret NORDVPN_TOKEN hợp lệ), chuyển về OpenVPN."; VPN_TYPE=openvpn
+fi
+
 # Danh sách server NordVPN có sẵn trong gluetun có thể cũ (IP đã đổi -> kết nối treo).
 # Tải danh sách mới nhất 1 lần mỗi lượt, mọi container dùng chung (chỉ đọc bản sao riêng).
 GLUETUN_DATA="$PWD/.gluetun-data"
@@ -54,7 +83,7 @@ echo "Thị trường: ${#ROWS[@]}"
 VPN_PROTOCOL="${VPN_PROTOCOL:-tcp}"   # tcp (ổn định hơn trên GitHub) hoặc udp
 VPN_TRY_SECONDS="${VPN_TRY_SECONDS:-50}" # mỗi lần thử 1 server; quá hạn thì đổi server khác
 VPN_TRIES="${VPN_TRIES:-4}"              # số server thử tối đa cho mỗi nước
-echo "VPN: NordVPN OpenVPN/$VPN_PROTOCOL, thử tối đa $VPN_TRIES server x ${VPN_TRY_SECONDS}s mỗi nước"
+echo "VPN: NordVPN $([[ $VPN_TYPE == wireguard ]] && echo WireGuard/NordLynx || echo OpenVPN/$VPN_PROTOCOL), thử tối đa $VPN_TRIES server x ${VPN_TRY_SECONDS}s mỗi nước"
 
 start_vpn() { # $1=code $2=country $3=port
   # Không dùng --rm: nếu gluetun tự thoát (ví dụ sai mật khẩu) vẫn còn container để đọc log.
@@ -67,8 +96,8 @@ start_vpn() { # $1=code $2=country $3=port
   fi
   docker run -d --name "gt_$1" "${vol[@]}" \
     --cap-add=NET_ADMIN --device /dev/net/tun \
-    -e VPN_SERVICE_PROVIDER=nordvpn -e VPN_TYPE=openvpn -e OPENVPN_PROTOCOL="$VPN_PROTOCOL" \
-    -e OPENVPN_USER="$NORDVPN_USER" -e OPENVPN_PASSWORD="$NORDVPN_PASS" \
+    -e VPN_SERVICE_PROVIDER=nordvpn -e VPN_TYPE="$VPN_TYPE" -e OPENVPN_PROTOCOL="$VPN_PROTOCOL" \
+    -e OPENVPN_USER="$NORDVPN_USER" -e OPENVPN_PASSWORD="$NORDVPN_PASS" -e WIREGUARD_PRIVATE_KEY="$WG_KEY" \
     -e SERVER_COUNTRIES="$2" -e HTTPPROXY=on -e LOG_LEVEL=info -e UPDATER_PERIOD=0 \
     -p "127.0.0.1:$3:8888" qmcgaw/gluetun:v3 >/dev/null
 }

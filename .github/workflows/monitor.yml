@@ -13,6 +13,11 @@ on:
         type: choice
         options: [tcp, udp]
         default: tcp
+      vpn_type:
+        description: "Loại VPN: auto (WireGuard nếu có NORDVPN_TOKEN), wireguard hoặc openvpn"
+        type: choice
+        options: [auto, wireguard, openvpn]
+        default: auto
       telegram_test:
         description: "Chỉ gửi tin nhắn thử Telegram, không kiểm tra website"
         type: boolean
@@ -59,9 +64,11 @@ jobs:
         env:
           NORDVPN_USER: ${{ secrets.NORDVPN_USER }}
           NORDVPN_PASS: ${{ secrets.NORDVPN_PASS }}
+          NORDVPN_TOKEN: ${{ secrets.NORDVPN_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MARKETS: ${{ github.event.inputs.markets }}
+          VPN_TYPE: ${{ github.event.inputs.vpn_type || 'auto' }}
           VPN_PROTOCOL: ${{ github.event.inputs.vpn_protocol || 'tcp' }}
         run: bash run_all.sh
 
