@@ -131,28 +131,46 @@ def scroll_page(page) -> None:
 
 
 def block_screenshot(page, path: str) -> bool:
-    """Chụp đúng vùng block deal (khung chứa mọi thẻ deal + tiêu đề). Trả về False nếu không thấy block."""
-    found = page.evaluate("""sel => {
-        const cards = [...document.querySelectorAll(sel)].filter(a => a.offsetWidth || a.offsetHeight);
-        if (!cards.length) return false;
-        let el = cards[0];
-        while (el.parentElement && !cards.every(c => el.contains(c))) el = el.parentElement;
-        // Leo thêm vài cấp để lấy cả tiêu đề block ("Ưu đãi tốt nhất hôm nay"...).
-        for (let i = 0; i < 4 && el.parentElement && el.parentElement !== document.body; i++) {
-            if (el.querySelector('h1,h2,h3,h4')) break;
-            if (el.parentElement.offsetHeight > innerHeight * 1.5) break;
-            el = el.parentElement;
+    """Chụp vùng block deal giống người xem thấy: tiêu đề + mô tả + các thẻ deal + nút chuyển trang.
+    Không dựa vào chữ tiêu đề (mỗi ngôn ngữ một khác) mà dựa vào vị trí quanh các thẻ deal."""
+    page.evaluate("() => scrollTo(0, 0)")
+    box = page.evaluate("""sel => {
+        const cards = [...document.querySelectorAll(sel)].filter(a => a.offsetWidth && a.offsetHeight);
+        if (!cards.length) return null;
+        // Thẻ deal của trang đầu carousel (đang nằm trong khung nhìn theo chiều ngang).
+        const r0 = cards.map(c => c.getBoundingClientRect());
+        const shown = r0.filter(r => r.right > 0 && r.left < innerWidth);
+        const rs = shown.length ? shown : r0;
+        const top = Math.min(...rs.map(r => r.top)), bottom = Math.max(...rs.map(r => r.bottom));
+        let left = Math.min(...rs.map(r => r.left)), right = Math.max(...rs.map(r => r.right));
+        // Section chứa block: tổ tiên chung của thẻ deal, leo lên tới khi có chữ nằm phía trên thẻ (tiêu đề).
+        let sec = cards[0];
+        while (sec.parentElement && !cards.every(c => sec.contains(c))) sec = sec.parentElement;
+        const hasTitle = el => [...el.querySelectorAll('*')].some(e => e.children.length === 0 &&
+              (e.textContent || '').trim().length > 2 && e.getBoundingClientRect().bottom <= top + 2 &&
+              e.getBoundingClientRect().height > 0);
+        for (let i = 0; i < 6 && sec.parentElement && sec.parentElement !== document.body && !hasTitle(sec); i++) sec = sec.parentElement;
+        const s = sec.getBoundingClientRect();
+        const y0 = Math.max(s.top, top - 320), y1 = Math.min(Math.max(s.bottom, bottom + 90), bottom + 140);
+        left = Math.max(0, Math.min(left, s.left) - 16); right = Math.min(innerWidth, Math.max(right, s.right) + 16);
+        // Ẩn header dính, thanh đặt vé nổi, nút cookie... để không che block.
+        for (const el of document.querySelectorAll('body *')) {
+            const p = getComputedStyle(el).position;
+            if ((p === 'fixed' || p === 'sticky') && !el.contains(cards[0])) el.style.setProperty('visibility', 'hidden', 'important');
         }
-        document.querySelectorAll('[data-lf-block]').forEach(e => e.removeAttribute('data-lf-block'));
-        el.setAttribute('data-lf-block', '1');
-        return true;
+        return {x: left + scrollX, y: y0 + scrollY, width: right - left, height: y1 - y0};
     }""", CARD_SELECTOR)
-    if not found:
+    if not box:
         return False
-    loc = page.locator("[data-lf-block]")
-    loc.scroll_into_view_if_needed(timeout=5000)
-    page.wait_for_timeout(800)
-    loc.screenshot(path=path, timeout=15000, quality=80)
+    # Cuộn tới block để ảnh trong thẻ (tải lười) kịp hiện rồi mới chụp.
+    page.evaluate("y => scrollTo(0, Math.max(0, y - 100))", box["y"])
+    page.wait_for_timeout(2500)
+    page.evaluate("""sel => { const c = document.querySelector(sel);
+        for (const el of document.querySelectorAll('body *')) {
+            const p = getComputedStyle(el).position;
+            if ((p === 'fixed' || p === 'sticky') && !(c && el.contains(c))) el.style.setProperty('visibility', 'hidden', 'important');
+        } }""", CARD_SELECTOR)
+    page.screenshot(path=path, full_page=True, clip=box, quality=85)
     return True
 
 
@@ -207,8 +225,8 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
                 result["vpn_ok"] = code in seen
 
             page = context.new_page()
-            # Chặn ảnh/font để nhẹ băng thông (ảnh deal vẫn có thẻ <img>, chỉ không tải).
-            page.route(re.compile(r".*\.(png|jpe?g|webp|gif|woff2?|ttf|mp4)(\?.*)?$"), lambda r: r.abort())
+            # Chỉ chặn video cho nhẹ; ảnh/font phải tải để ảnh bằng chứng giống trang thật.
+            page.route(re.compile(r".*\.(mp4|webm)(\?.*)?$"), lambda r: r.abort())
 
             def on_response(resp):
                 if LEADR_API in resp.url:
