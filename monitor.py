@@ -668,7 +668,7 @@ def run_bench(results_dir: Path, total_seconds: int = 0) -> str:
                      str(r.get("block_seconds") or "-"), kinds])
     head = ["Nước", "VPN", "Số server thử", "Nối VPN (s)", "Kiểm tra (s)", "IP định vị", "Website nhận",
             "Deal", "Block hiện (s)", "Kết quả"]
-    vpn_ok = sum(1 for x in rows if x[1] == "ok")
+    vpn_ok = sum(1 for x in rows if x[1].startswith("ok"))
     site_ok = sum(1 for x in rows if x[9] == "ok")
     md = [f"### Benchtest: {len(rows)} thị trường, tổng {total_seconds} giây",
           f"VPN ok {vpn_ok}/{len(rows)} · website ok {site_ok}/{len(rows)}", "",
