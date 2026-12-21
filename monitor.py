@@ -654,6 +654,8 @@ def run_bench(results_dir: Path, total_seconds: int = 0) -> str:
                 pass
         kinds = ",".join(i["kind"] for i in r["issues"]) or "ok"
         vpn = "lỗi" if any(i["kind"] == "vpn" for i in r["issues"]) else "ok"
+        if b.get("retried"):
+            vpn += " (thử lại)"
         if any(i["kind"] == "bot_error" for i in r["issues"]):
             vpn += " (bot lỗi)"
         rows.append([r["market"], vpn, str(b.get("vpn_tries", "?")), str(b.get("vpn_seconds", "?")),

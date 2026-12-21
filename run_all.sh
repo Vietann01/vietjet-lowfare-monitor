@@ -152,11 +152,11 @@ for line in sys.stdin:
   echo "::endgroup::"
 }
 
-i=0
-T_START=$SECONDS
-while (( i < ${#ROWS[@]} )); do
+run_rows() { # $1=nhãn nhóm; chạy các dòng trong mảng LIST theo nhóm BATCH
+local i=0
+while (( i < ${#LIST[@]} )); do
   t_batch=$SECONDS
-  chunk=("${ROWS[@]:i:BATCH}")
+  chunk=("${LIST[@]:i:BATCH}")
   port=8801
   declare -A PORTS=() COUNTRY=()
   for r in "${chunk[@]}"; do
@@ -168,14 +168,15 @@ while (( i < ${#ROWS[@]} )); do
   pids=()
   for code in "${!PORTS[@]}"; do
     (
+      rm -f "$RESULTS/$code.vpnlog"
       t_vpn=$SECONDS
       if wait_vpn "$code" "${COUNTRY[$code]}" "${PORTS[$code]}"; then
         t_chk=$SECONDS
         python monitor.py check --market "$code" --proxy "http://127.0.0.1:${PORTS[$code]}" --out "$RESULTS"
         # Số đo cho benchtest: thời gian nối VPN, số server phải thử, thời gian kiểm tra trang.
-        echo "{\"vpn_seconds\": $((t_chk - t_vpn)), \"vpn_tries\": $VPN_TRY_USED, \"check_seconds\": $((SECONDS - t_chk))}" > "$RESULTS/$code.bench"
+        echo "{\"vpn_seconds\": $((t_chk - t_vpn)), \"vpn_tries\": $VPN_TRY_USED, \"check_seconds\": $((SECONDS - t_chk)), \"retried\": ${RETRY_PASS:-false}}" > "$RESULTS/$code.bench"
       else
-        echo "{\"vpn_seconds\": $((SECONDS - t_vpn)), \"vpn_tries\": $VPN_TRIES, \"check_seconds\": 0}" > "$RESULTS/$code.bench"
+        echo "{\"vpn_seconds\": $((SECONDS - t_vpn)), \"vpn_tries\": $VPN_TRIES, \"check_seconds\": 0, \"retried\": ${RETRY_PASS:-false}}" > "$RESULTS/$code.bench"
         echo "::warning::$code: gluetun không kết nối được NordVPN sau $VPN_TRIES server."
         show_vpn_log "$code" > "$RESULTS/$code.vpnlog"   # in sau, để log các nước không chen lẫn nhau
         # Không có VPN: vẫn ghi kết quả "lỗi VPN" để bước alert đếm.
@@ -196,9 +197,33 @@ PY
   for code in "${!PORTS[@]}"; do [[ -f "$RESULTS/$code.vpnlog" ]] && cat "$RESULTS/$code.vpnlog"; done
   for code in "${!PORTS[@]}"; do docker rm -f "gt_$code" >/dev/null 2>&1 || true; done
   unset PORTS COUNTRY
-  echo "Nhóm $((i / BATCH + 1)): ${#chunk[@]} nước, $((SECONDS - t_batch)) giây"
+  echo "$1 $((i / BATCH + 1)): ${#chunk[@]} nước, $((SECONDS - t_batch)) giây"
   i=$((i + BATCH))
 done
+}
+
+T_START=$SECONDS
+LIST=("${ROWS[@]}")
+RETRY_PASS=false
+run_rows "Nhóm"
+
+# Thử lại cuối lượt: NordVPN tính cả phiên vừa tắt vào giới hạn thiết bị trong vài phút, nên các nước
+# chạy sau hay không nối được. Chờ phiên cũ được giải phóng rồi thử lại riêng các nước lỗi VPN.
+RETRY=()
+for r in "${ROWS[@]}"; do
+  code="${r%%$'\t'*}"
+  grep -q '"kind": "vpn"' "$RESULTS/$code.json" 2>/dev/null && RETRY+=("$r")
+done
+if (( ${#RETRY[@]} > 0 && ${#RETRY[@]} < ${#ROWS[@]} )); then
+  echo "Thử lại cuối lượt ${#RETRY[@]} nước lỗi VPN: $(printf '%s ' "${RETRY[@]%%$'\t'*}")(chờ ${RETRY_COOLDOWN:-60}s cho NordVPN giải phóng phiên cũ)"
+  sleep "${RETRY_COOLDOWN:-60}"
+  LIST=("${RETRY[@]}")
+  RETRY_PASS=true
+  run_rows "Thử lại nhóm"
+elif (( ${#RETRY[@]} > 0 )); then
+  echo "Tất cả nước đều lỗi VPN: không thử lại (lỗi chung, không phải do hết chỗ)."
+fi
+
 echo "Tổng thời gian kiểm tra các thị trường: $((SECONDS - T_START)) giây"
 python monitor.py bench --results "$RESULTS" --seconds "$((SECONDS - T_START))" || true
 
