@@ -7,30 +7,30 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-21T03:45:51+00:00",
+   "last_check": "2026-12-21T03:50:04+00:00",
    "prices": {},
    "since": null,
-   "vpn_fail_streak": 3
+   "vpn_fail_streak": 4
   },
   "KR": {
    "alerting": false,
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-21T03:45:51+00:00",
+   "last_check": "2026-12-21T03:53:26+00:00",
    "prices": {},
    "since": null,
-   "vpn_fail_streak": 3
+   "vpn_fail_streak": 4
   },
   "VN": {
    "alerting": false,
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-21T03:45:51+00:00",
+   "last_check": "2026-12-21T03:53:26+00:00",
    "prices": {},
    "since": null,
-   "vpn_fail_streak": 4
+   "vpn_fail_streak": 5
   }
  }
 }
