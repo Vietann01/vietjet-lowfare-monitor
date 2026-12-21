@@ -19,6 +19,26 @@ if (( ${#missing[@]} )); then
   exit 1
 fi
 
+# Bỏ khoảng trắng / xuống dòng thừa khi dán secret (rất hay gặp, làm NordVPN báo AUTH_FAILED).
+NORDVPN_USER="$(printf '%s' "$NORDVPN_USER" | tr -d '[:space:]')"
+NORDVPN_PASS="$(printf '%s' "$NORDVPN_PASS" | tr -d '[:space:]')"
+export NORDVPN_USER NORDVPN_PASS
+# Chỉ in độ dài và dạng, KHÔNG in nội dung, để kiểm tra đã dán đúng loại tài khoản chưa.
+echo "NORDVPN_USER: ${#NORDVPN_USER} ký tự$([[ "$NORDVPN_USER" == *@* ]] && echo ', CÓ dấu @ (đây là email, SAI: phải dùng Service credentials)'); NORDVPN_PASS: ${#NORDVPN_PASS} ký tự"
+
+# Danh sách server NordVPN có sẵn trong gluetun có thể cũ (IP đã đổi -> kết nối treo).
+# Tải danh sách mới nhất 1 lần mỗi lượt, mọi container dùng chung (chỉ đọc bản sao riêng).
+GLUETUN_DATA="$PWD/.gluetun-data"
+rm -rf "$GLUETUN_DATA" && mkdir -p "$GLUETUN_DATA" && chmod 777 "$GLUETUN_DATA"
+if timeout 180 docker run --rm -v "$GLUETUN_DATA:/gluetun" qmcgaw/gluetun:v3 update -enduser -providers nordvpn >"$GLUETUN_DATA.log" 2>&1 \
+   || timeout 180 docker run --rm -v "$GLUETUN_DATA:/gluetun" qmcgaw/gluetun:v3 update -providers nordvpn >>"$GLUETUN_DATA.log" 2>&1; then
+  echo "Đã cập nhật danh sách server NordVPN mới nhất."
+else
+  echo "::warning::Không cập nhật được danh sách server NordVPN, dùng danh sách có sẵn trong gluetun."
+  tail -5 "$GLUETUN_DATA.log" | sed -E 's/\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b/x.x.x.x/g'
+  rm -rf "$GLUETUN_DATA"; GLUETUN_DATA=""
+fi
+
 BATCH="${BATCH:-6}"
 RESULTS=results
 rm -rf "$RESULTS" && mkdir -p "$RESULTS"
@@ -40,7 +60,12 @@ start_vpn() { # $1=code $2=country $3=port
   # Không dùng --rm: nếu gluetun tự thoát (ví dụ sai mật khẩu) vẫn còn container để đọc log.
   # Mỗi lần start, gluetun chọn ngẫu nhiên 1 server NordVPN trong nước đó.
   docker rm -f "gt_$1" >/dev/null 2>&1 || true
-  docker run -d --name "gt_$1" \
+  local vol=()
+  if [[ -n "$GLUETUN_DATA" ]]; then
+    rm -rf "$GLUETUN_DATA-$1" && cp -r "$GLUETUN_DATA" "$GLUETUN_DATA-$1" && chmod -R 777 "$GLUETUN_DATA-$1"
+    vol=(-v "$GLUETUN_DATA-$1:/gluetun")
+  fi
+  docker run -d --name "gt_$1" "${vol[@]}" \
     --cap-add=NET_ADMIN --device /dev/net/tun \
     -e VPN_SERVICE_PROVIDER=nordvpn -e VPN_TYPE=openvpn -e OPENVPN_PROTOCOL="$VPN_PROTOCOL" \
     -e OPENVPN_USER="$NORDVPN_USER" -e OPENVPN_PASSWORD="$NORDVPN_PASS" \
