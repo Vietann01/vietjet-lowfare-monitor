@@ -63,16 +63,26 @@ def parse_price(text: str) -> tuple[float | None, str | None]:
 
 
 # ---------------------------------------------------------------- check
-def exit_country(context) -> str | None:
-    """Quốc gia của IP thoát ra (qua cùng proxy). Không trả về IP."""
-    for url, key in (("https://ipinfo.io/json", "country"), ("https://ipapi.co/json/", "country_code")):
+def exit_country(context) -> list[str]:
+    """Quốc gia của IP thoát ra theo vài dịch vụ định vị (qua cùng proxy). Không trả về IP.
+    Các dịch vụ có thể không thống nhất (nhất là server "ảo" của NordVPN), nên trả về tất cả."""
+    found = []
+    for url, key in (("https://ipinfo.io/json", "country"), ("https://ipapi.co/json/", "country_code"),
+                     ("https://www.cloudflare.com/cdn-cgi/trace", "loc")):
         try:
             r = context.request.get(url, timeout=15000)
-            if r.ok:
-                return (r.json().get(key) or "").upper() or None
+            if not r.ok:
+                continue
+            if key == "loc":
+                m = re.search(r"^loc=([A-Z]{2})$", r.text(), re.M)
+                c = m.group(1) if m else ""
+            else:
+                c = (r.json().get(key) or "").upper()
+            if c and c not in found:
+                found.append(c)
         except Exception:
             continue
-    return None
+    return found
 
 
 def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = True) -> dict:
@@ -118,12 +128,12 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
         )
         try:
             # 1) Xác minh VPN: IP thoát ra phải đúng nước.
+            # Nếu các dịch vụ định vị không thấy đúng nước thì vẫn mở trang, rồi tin theo nước mà
+            # chính website nhận diện (tham số country của API Leadr) ở bước 3.
             if proxy:
-                result["exit_country"] = exit_country(context)
-                result["vpn_ok"] = result["exit_country"] == code
-                if not result["vpn_ok"]:
-                    issue("vpn", "low", f"VPN ra nước {result['exit_country'] or 'không rõ'}, không phải {code}. Bỏ qua kiểm tra website lượt này.")
-                    return result
+                seen = exit_country(context)
+                result["exit_country"] = ",".join(seen) or None
+                result["vpn_ok"] = code in seen
 
             page = context.new_page()
             # Chặn ảnh/font để nhẹ băng thông (ảnh deal vẫn có thẻ <img>, chỉ không tải).
@@ -160,7 +170,15 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
                 result["block_seconds"] = round(time.monotonic() - t0, 1)
             except PwTimeout:
                 found = False
-            page.wait_for_timeout(1500)  # chờ đủ các thẻ render
+            # Chờ số thẻ deal ổn định (block có thể render dần), tối đa ~8 giây.
+            last, stable = -1, 0
+            for _ in range(16):
+                page.wait_for_timeout(500)
+                n = page.locator(CARD_SELECTOR).count()
+                stable = stable + 1 if n == last else 0
+                last = n
+                if found and stable >= 3:
+                    break
 
             cards = page.eval_on_selector_all(
                 CARD_SELECTOR,
@@ -178,10 +196,17 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
             visible = [c for c in cards if c["visible"]]
 
             # 3) API Leadr.
+            cp = result["api"]["country_param"]
+            if proxy and not result["vpn_ok"]:
+                if cp == code:
+                    result["vpn_ok"] = True  # website nhận đúng nước, dù dịch vụ định vị nói khác
+                else:
+                    issue("vpn", "low", f"VPN ra nước {result['exit_country'] or 'không rõ'} (website nhận {cp or 'không rõ'}), "
+                                        f"không phải {code}. Bỏ qua kiểm tra website lượt này.")
+                    return result
             bad = [s for s in result["api"]["statuses"] if s >= 400]
             if bad:
                 issue("api_error", "high", f"API Leadr widget-home trả lỗi {sorted(set(bad))}.")
-            cp = result["api"]["country_param"]
             if cp and cp != code:
                 issue("geo_mismatch", "medium", f"Website nhận diện thị trường là {cp}, không phải {code}.")
 
@@ -391,7 +416,12 @@ def main(argv=None):
         Path(args.out, f"{args.market}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
         # Log công khai: chỉ in tóm tắt, không in IP.
         kinds = ",".join(i["kind"] for i in res["issues"]) or "ok"
-        print(f"{args.market}: {len([c for c in res['cards'] if c['visible']])} deal, {kinds}")
+        print(f"{args.market}: {len([c for c in res['cards'] if c['visible']])} deal, {kinds}"
+              f" | IP định vị: {res.get('exit_country') or '?'}, website nhận: {res['api'].get('country_param') or '?'}")
+        for i in res["issues"]:
+            print(f"   - {i['kind']}: {i['detail']}")
+        for c in res["cards"]:
+            print(f"   * {c['from']}-{c['to']} {'' if c['visible'] else '(ẩn) '}{c['text'][:80]}")
         return 0
     if args.cmd == "alert":
         out = run_alert(Path(args.results), Path(args.state))
