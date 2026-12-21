@@ -268,9 +268,13 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
                             if isinstance(x, dict):
                                 return max([biggest_list(v) for v in x.values()] or [0])
                             return 0
-                        result["api"]["items"] = biggest_list(resp.json())
+                        n = biggest_list(resp.json())
+                        result["api"]["items"] = n
                     except Exception:
-                        pass
+                        n = None
+                    q = dict(re.findall(r"[?&](country|currency|locale)=([^&]*)", resp.url))
+                    result["api"].setdefault("log", []).append(
+                        f"{resp.status} country={q.get('country', '?')} currency={q.get('currency', '?')} locale={q.get('locale', '?')} items={n}")
 
             page.on("response", on_response)
 
@@ -321,6 +325,15 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
             )
             for c in cards:
                 c["price"], c["price_currency"] = parse_price(c["text"])
+            if not cards:
+                # Chẩn đoán: block không có thẻ theo selector chuẩn -> đếm các dạng link khác có thể là thẻ deal.
+                result["diag"] = page.evaluate("""() => ({
+                    depart: document.querySelectorAll('a[href*="departAirport="]').length,
+                    refcode: document.querySelectorAll('a[href*="refCode="]').length,
+                    leadr: document.querySelectorAll('[class*="leadr" i], [id*="leadr" i]').length,
+                    swiper: document.querySelectorAll('.swiper-slide').length,
+                    url: location.pathname + location.search.replace(/[?&](token|key)=[^&]*/gi, ''),
+                })""")
             result["cards"] = cards
             visible = [c for c in cards if c["visible"]]
 
@@ -719,6 +732,10 @@ def main(argv=None):
               f", API Leadr: {res['api'].get('calls', 0)} lần gọi, mã {res['api'].get('statuses') or '-'}, {res['api'].get('items', '?')} deal")
         for i in res["issues"]:
             print(f"   - {i['kind']}: {i['detail']}")
+        for line in (res.get("api") or {}).get("log", []):
+            print(f"   ~ API {line}")
+        if res.get("diag"):
+            print(f"   ~ chẩn đoán trang: {res['diag']}")
         for c in res["cards"]:
             print(f"   * {c['from']}-{c['to']} {'' if c['visible'] else '(ẩn) '}{c['text'][:80]}")
         return 0
