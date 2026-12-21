@@ -92,7 +92,7 @@ while (( i < ${#ROWS[@]} )); do
         python monitor.py check --market "$code" --proxy "http://127.0.0.1:${PORTS[$code]}" --out "$RESULTS"
       else
         echo "::warning::$code: gluetun không kết nối được NordVPN trong ${VPN_WAIT}s."
-        show_vpn_log "$code"
+        show_vpn_log "$code" > "$RESULTS/$code.vpnlog"   # in sau, để log các nước không chen lẫn nhau
         # Không có VPN: vẫn ghi kết quả "lỗi VPN" để bước alert đếm.
         python - "$code" "$RESULTS" <<'PY'
 import json, sys, datetime as dt
@@ -108,6 +108,7 @@ PY
     pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p"; done
+  for code in "${!PORTS[@]}"; do [[ -f "$RESULTS/$code.vpnlog" ]] && cat "$RESULTS/$code.vpnlog"; done
   for code in "${!PORTS[@]}"; do docker rm -f "gt_$code" >/dev/null 2>&1 || true; done
   unset PORTS
   i=$((i + BATCH))
