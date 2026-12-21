@@ -9,10 +9,10 @@ on:
         description: "Chỉ chạy vài nước, ví dụ: VN KR JP (để trống = tất cả)"
         required: false
       vpn_protocol:
-        description: "Giao thức VPN: udp (mặc định) hoặc tcp (thử nếu udp không kết nối được)"
+        description: "Giao thức VPN: tcp (mặc định, ổn định hơn) hoặc udp"
         type: choice
-        options: [udp, tcp]
-        default: udp
+        options: [tcp, udp]
+        default: tcp
       telegram_test:
         description: "Chỉ gửi tin nhắn thử Telegram, không kiểm tra website"
         type: boolean
@@ -28,7 +28,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
@@ -62,7 +62,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MARKETS: ${{ github.event.inputs.markets }}
-          VPN_PROTOCOL: ${{ github.event.inputs.vpn_protocol || 'udp' }}
+          VPN_PROTOCOL: ${{ github.event.inputs.vpn_protocol || 'tcp' }}
         run: bash run_all.sh
 
       - name: Lưu trạng thái

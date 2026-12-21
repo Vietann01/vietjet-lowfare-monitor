@@ -31,12 +31,14 @@ if [[ -n "${MARKETS:-}" ]]; then
 fi
 echo "Thị trường: ${#ROWS[@]}"
 
-VPN_PROTOCOL="${VPN_PROTOCOL:-udp}"   # udp (nhanh) hoặc tcp (dễ đi qua tường lửa hơn)
-VPN_WAIT="${VPN_WAIT:-150}"           # số giây tối đa chờ VPN lên
-echo "VPN: NordVPN OpenVPN/$VPN_PROTOCOL, chờ tối đa ${VPN_WAIT}s mỗi nước"
+VPN_PROTOCOL="${VPN_PROTOCOL:-tcp}"   # tcp (ổn định hơn trên GitHub) hoặc udp
+VPN_TRY_SECONDS="${VPN_TRY_SECONDS:-50}" # mỗi lần thử 1 server; quá hạn thì đổi server khác
+VPN_TRIES="${VPN_TRIES:-4}"              # số server thử tối đa cho mỗi nước
+echo "VPN: NordVPN OpenVPN/$VPN_PROTOCOL, thử tối đa $VPN_TRIES server x ${VPN_TRY_SECONDS}s mỗi nước"
 
 start_vpn() { # $1=code $2=country $3=port
   # Không dùng --rm: nếu gluetun tự thoát (ví dụ sai mật khẩu) vẫn còn container để đọc log.
+  # Mỗi lần start, gluetun chọn ngẫu nhiên 1 server NordVPN trong nước đó.
   docker rm -f "gt_$1" >/dev/null 2>&1 || true
   docker run -d --name "gt_$1" \
     --cap-add=NET_ADMIN --device /dev/net/tun \
@@ -46,13 +48,27 @@ start_vpn() { # $1=code $2=country $3=port
     -p "127.0.0.1:$3:8888" qmcgaw/gluetun:v3 >/dev/null
 }
 
-wait_vpn() { # $1=code ; chờ tới khi container healthy
-  local deadline=$((SECONDS + VPN_WAIT))
-  while (( SECONDS < deadline )); do
-    s=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}/{{.State.Status}}' "gt_$1" 2>/dev/null || echo "gone/gone")
-    [[ "$s" == healthy/* ]] && return 0
-    [[ "$s" == */exited || "$s" == */dead || "$s" == gone/* ]] && return 1
-    sleep 3
+# Sẵn sàng = đi được ra Internet qua proxy của gluetun (firewall gluetun chặn mọi thứ khi VPN chưa lên).
+proxy_ok() { # $1=port
+  curl -s -m 8 -x "http://127.0.0.1:$1" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^loc='
+}
+
+# gluetun cứ thử lại đúng server cũ nếu server đó chết, nên quá hạn thì tạo lại container để đổi server.
+wait_vpn() { # $1=code $2=country $3=port
+  local try deadline s
+  for try in $(seq 1 "$VPN_TRIES"); do
+    (( try > 1 )) && { echo "$1: lần $((try-1)) không lên, đổi server khác"; start_vpn "$1" "$2" "$3"; }
+    deadline=$((SECONDS + VPN_TRY_SECONDS))
+    while (( SECONDS < deadline )); do
+      proxy_ok "$3" && { echo "$1: VPN đã kết nối (lần $try)"; return 0; }
+      s=$(docker inspect -f '{{.State.Status}}' "gt_$1" 2>/dev/null || echo gone)
+      [[ "$s" == exited || "$s" == dead || "$s" == gone ]] && break
+      if docker logs --tail 20 "gt_$1" 2>&1 | grep -q AUTH_FAILED; then
+        echo "::error::$1: NordVPN báo AUTH_FAILED: sai NORDVPN_USER/NORDVPN_PASS (phải là Service credentials)."
+        return 1
+      fi
+      sleep 3
+    done
   done
   return 1
 }
@@ -78,20 +94,20 @@ i=0
 while (( i < ${#ROWS[@]} )); do
   chunk=("${ROWS[@]:i:BATCH}")
   port=8801
-  declare -A PORTS=()
+  declare -A PORTS=() COUNTRY=()
   for r in "${chunk[@]}"; do
     code="${r%%$'\t'*}"; country="${r#*$'\t'}"
-    PORTS[$code]=$port
+    PORTS[$code]=$port; COUNTRY[$code]=$country
     start_vpn "$code" "$country" "$port" || echo "$code: không khởi động được VPN"
     port=$((port + 1))
   done
   pids=()
   for code in "${!PORTS[@]}"; do
     (
-      if wait_vpn "$code"; then
+      if wait_vpn "$code" "${COUNTRY[$code]}" "${PORTS[$code]}"; then
         python monitor.py check --market "$code" --proxy "http://127.0.0.1:${PORTS[$code]}" --out "$RESULTS"
       else
-        echo "::warning::$code: gluetun không kết nối được NordVPN trong ${VPN_WAIT}s."
+        echo "::warning::$code: gluetun không kết nối được NordVPN sau $VPN_TRIES server."
         show_vpn_log "$code" > "$RESULTS/$code.vpnlog"   # in sau, để log các nước không chen lẫn nhau
         # Không có VPN: vẫn ghi kết quả "lỗi VPN" để bước alert đếm.
         python - "$code" "$RESULTS" <<'PY'
@@ -110,7 +126,7 @@ PY
   for p in "${pids[@]}"; do wait "$p"; done
   for code in "${!PORTS[@]}"; do [[ -f "$RESULTS/$code.vpnlog" ]] && cat "$RESULTS/$code.vpnlog"; done
   for code in "${!PORTS[@]}"; do docker rm -f "gt_$code" >/dev/null 2>&1 || true; done
-  unset PORTS
+  unset PORTS COUNTRY
   i=$((i + BATCH))
 done
 
