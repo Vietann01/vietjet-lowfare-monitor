@@ -18,6 +18,10 @@ on:
         type: choice
         options: [auto, wireguard, openvpn]
         default: auto
+      daily_report:
+        description: "Gửi ngay báo cáo tổng hợp kèm ảnh (như báo cáo 8h sáng) sau lượt kiểm tra"
+        type: boolean
+        default: false
       telegram_test:
         description: "Chỉ gửi tin nhắn thử Telegram, không kiểm tra website"
         type: boolean
@@ -68,6 +72,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MARKETS: ${{ github.event.inputs.markets }}
+          FORCE_DAILY: ${{ github.event.inputs.daily_report == 'true' && '1' || '' }}
           VPN_TYPE: ${{ github.event.inputs.vpn_type || 'auto' }}
           VPN_PROTOCOL: ${{ github.event.inputs.vpn_protocol || 'tcp' }}
         run: bash run_all.sh

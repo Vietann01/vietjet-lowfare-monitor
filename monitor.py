@@ -323,7 +323,7 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
                 if visible:
                     issue("shown_restricted", "critical", f"Block lowfare ĐANG HIỆN {len(visible)} deal ở thị trường không được phép hiển thị.")
 
-            if result["issues"] or os.environ.get("ALWAYS_SCREENSHOT"):
+            if True:  # luôn chụp: dùng cho cảnh báo và cho báo cáo sáng
                 # Ảnh bằng chứng: chụp đúng block deal; không có block thì chụp toàn trang.
                 dismiss_cookies(page)
                 try:
@@ -331,7 +331,9 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
                 except Exception:
                     ok = False
                 if not ok:
-                    page.screenshot(path=str(shot), full_page=True, quality=70)
+                    h = min(page.evaluate("document.documentElement.scrollHeight"), 6000)
+                    page.screenshot(path=str(shot), full_page=True, quality=70,
+                                    clip={"x": 0, "y": 0, "width": 1366, "height": h})
                 result["screenshot"] = str(shot)
         finally:
             context.close()
@@ -368,6 +370,24 @@ def send(text: str, photo: str | None = None):
     telegram("sendMessage", {"text": text, "disable_web_page_preview": "true"})
 
 
+def send_album(items: list[tuple[str, str]]):
+    """Gửi nhiều ảnh (đường dẫn, chú thích) thành album Telegram, 10 ảnh mỗi album."""
+    for k in range(0, len(items), 10):
+        chunk = items[k:k + 10]
+        media, files = [], {}
+        for j, (path, cap) in enumerate(chunk):
+            files[f"p{j}"] = open(path, "rb")
+            media.append({"type": "photo", "media": f"attach://p{j}", "caption": cap[:1000]})
+        try:
+            ok = telegram("sendMediaGroup", {"media": json.dumps(media, ensure_ascii=False)}, files)
+        finally:
+            for f in files.values():
+                f.close()
+        if not ok:  # ảnh lỗi (quá lớn...): gửi từng ảnh riêng
+            for path, cap in chunk:
+                send(esc(cap), path)
+
+
 def esc(s: str) -> str:
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -381,7 +401,7 @@ def site_issues(res: dict) -> list[dict]:
     return [i for i in res["issues"] if i["kind"] != "vpn"]
 
 
-def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind_minutes: int = 60,
+def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind_minutes: int = 120,
               daily_hour_vn: int = 8) -> dict:
     cfg = load_config()
     state = json.loads(state_path.read_text()) if state_path.exists() else {"markets": {}, "last_daily": None}
@@ -469,7 +489,8 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
     # Tin tóm tắt mỗi sáng: cho biết bot vẫn sống.
     vn_now = now.astimezone(dt.timezone(dt.timedelta(hours=7)))
     today = vn_now.date().isoformat()
-    if vn_now.hour == daily_hour_vn and state.get("last_daily") != today:
+    force = bool(os.environ.get("FORCE_DAILY"))
+    if force or (vn_now.hour == daily_hour_vn and state.get("last_daily") != today):
         ms = state["markets"]
         bad = [c for c, s in ms.items() if s.get("alerting")]
         vpn = [c for c, s in ms.items() if s.get("vpn_fail_streak", 0) >= 3]
@@ -478,7 +499,20 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
              f"Đang theo dõi {len(enabled)} thị trường.\n"
              f"Đang có sự cố: {', '.join(bad) or 'không'}\n"
              f"Lỗi VPN: {', '.join(vpn) or 'không'}")
-        state["last_daily"] = today
+        # Kèm ảnh block của từng thị trường trong lượt này (album tối đa 10 ảnh/tin).
+        album = []
+        for r in results:
+            if any(i["kind"] == "vpn" for i in r["issues"]):
+                status = "⚠️ lỗi VPN, chưa kiểm tra được"
+            else:
+                det = [i["detail"] for i in site_issues(r)]
+                n = len([c for c in r.get("cards", []) if c.get("visible")])
+                status = f"{n} deal – " + (("🔴 " + " ".join(det))[:600] if det else "✅ OK")
+            if r.get("screenshot") and Path(r["screenshot"]).exists():
+                album.append((r["screenshot"], f"{r['name']} ({r['market']}): {status}"))
+        send_album(album)
+        if not force:
+            state["last_daily"] = today
         sent.append("daily")
 
     state_path.parent.mkdir(parents=True, exist_ok=True)
