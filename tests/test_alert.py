@@ -96,6 +96,22 @@ def test_vpn_failures_not_incident():
     assert s.run(result("VN"), result("JP")) == ["vpn:all-ok"]
 
 
+def test_bot_error_not_incident():
+    s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
+    s.run(result("VN"))
+    err = result("VN", [("bot_error", "low")], [])
+    assert s.run(err) == [] and s.run(err) == []
+    assert s.run(err) == ["vpn:VN"]          # 3 lượt liền: báo quản trị 1 lần, không phải sự cố website
+    assert s.run(err) == []
+
+
+def test_observe_market_never_alerts():
+    s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
+    s.run(result("JP"))  # JP đang để alert: false trong markets.yml
+    for _ in range(8):
+        assert s.run(result("JP", [("block_few", "high")])) == []
+
+
 def test_daily_report_once_and_late():
     # Lượt đầu lúc 07:40 VN: chưa tới giờ.
     s = Sim(dt.datetime(2026, 12, 21, 0, 40, tzinfo=UTC))

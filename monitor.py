@@ -31,6 +31,8 @@ CARD_SELECTOR = 'a[href*="departAirport="][href*="refCode="]'
 PRICE_RE = re.compile(r"([\d][\d.,\s]*)\s*([A-Z]{3})\b|([A-Z]{3})\s*([\d][\d.,\s]*)")
 LEADR_API = "useleadr.com/api/widget-home"
 
+# Lượt này KHÔNG kiểm tra được website (lỗi VPN hoặc lỗi của chính bot): không kết luận gì về website.
+NOT_CHECKED = {"vpn", "bot_error"}
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 SEVERITY_VI = {"critical": "NGHIÊM TRỌNG", "high": "CAO", "medium": "TRUNG BÌNH", "low": "THẤP"}
 
@@ -111,6 +113,13 @@ def dismiss_cookies(page) -> None:
     except Exception:
         pass
     # Dự phòng: ẩn các khung cố định có chữ "cookie" (mọi ngôn ngữ phổ biến).
+    try:
+        _hide_cookie_banners(page)
+    except Exception:
+        pass
+
+
+def _hide_cookie_banners(page) -> None:
     page.evaluate(r"""() => {
         const re = /(cookie|クッキー|쿠키|คุกกี้|cookies|файлы cookie)/i;
         for (const el of document.querySelectorAll('body *')) {
@@ -122,7 +131,23 @@ def dismiss_cookies(page) -> None:
 
 
 def scroll_page(page) -> None:
-    """Cuộn dần xuống cuối trang rồi lên lại, để các phần tải lười (lazy) như block deal kịp hiện."""
+    """Cuộn dần xuống cuối trang rồi lên lại, để các phần tải lười (lazy) như block deal kịp hiện.
+    Trang có thể tự chuyển hướng/tải lại giữa chừng (gặp ở TH): chờ trang mới tải xong rồi cuộn lại 1 lần."""
+    for attempt in range(2):
+        try:
+            _scroll(page)
+            return
+        except Exception:
+            if attempt:
+                return
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=15000)
+                page.wait_for_timeout(1500)
+            except Exception:
+                return
+
+
+def _scroll(page) -> None:
     page.evaluate("""async () => {
         const step = innerHeight * 0.8;
         for (let y = 0; y < document.body.scrollHeight; y += step) { scrollTo(0, y); await new Promise(r => setTimeout(r, 250)); }
@@ -406,13 +431,13 @@ def vn_time(iso: str) -> str:
 
 
 def site_issues(res: dict) -> list[dict]:
-    return [i for i in res["issues"] if i["kind"] != "vpn"]
+    return [i for i in res["issues"] if i["kind"] not in NOT_CHECKED]
 
 
 def market_status(r: dict) -> tuple[str, str]:
     """(nhóm, mô tả) của 1 kết quả: nhóm là ok / bad / vpn."""
-    if any(i["kind"] == "vpn" for i in r["issues"]):
-        return "vpn", "⚠️ Lỗi VPN, chưa kiểm tra được website"
+    if any(i["kind"] in NOT_CHECKED for i in r["issues"]):
+        return "vpn", "⚠️ Lỗi VPN/bot, chưa kiểm tra được website"
     det = [i["detail"] for i in site_issues(r)]
     n = len([c for c in r.get("cards", []) if c.get("visible")])
     return ("bad" if det else "ok"), f"{n} deal – " + (("🔴 " + " ".join(det))[:600] if det else "✅ OK")
@@ -462,7 +487,7 @@ def run_report(results_dir: Path, requested_by: str = "") -> None:
             lines.append(f"✅ <b>{esc(r['name'])} ({r['market']})</b> – {n} deal")
             lines += [f"   {esc(x)}" for x in routes_lines(r)]
     if groups["vpn"]:
-        lines.append("⚠️ Chưa kiểm tra được (lỗi VPN): " + ", ".join(r["market"] for r in groups["vpn"]))
+        lines.append("⚠️ Chưa kiểm tra được (lỗi VPN/bot): " + ", ".join(r["market"] for r in groups["vpn"]))
     msg = ""
     for ln in lines:  # tách theo dòng, mỗi tin < 4096 ký tự
         if len(msg) + len(ln) > 3800:
@@ -486,11 +511,11 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
         st = state["markets"].setdefault(code, {"fail_streak": 0, "alerting": False, "since": None,
                                                  "last_alert": None, "kinds": [], "prices": {}, "vpn_fail_streak": 0})
         # VPN hỏng: không kết luận gì về website.
-        if any(i["kind"] == "vpn" for i in res["issues"]):
+        if any(i["kind"] in NOT_CHECKED for i in res["issues"]):
             st["vpn_fail_streak"] += 1
             st["last_check"] = res["checked_at"]
             if st["vpn_fail_streak"] == 3:
-                send(f"⚠️ <b>Lỗi VPN</b> – {esc(res['name'])}: 3 lượt liền không kết nối được NordVPN đúng nước. "
+                send(f"⚠️ <b>Lỗi VPN</b> – {esc(res['name'])}: 3 lượt liền chưa kiểm tra được website (lỗi kết nối NordVPN đúng nước hoặc lỗi bot). "
                      f"Bot tạm không kiểm tra được thị trường này.")
                 sent.append(f"vpn:{code}")
             continue
@@ -604,6 +629,8 @@ def run_bench(results_dir: Path, total_seconds: int = 0) -> str:
                 pass
         kinds = ",".join(i["kind"] for i in r["issues"]) or "ok"
         vpn = "lỗi" if any(i["kind"] == "vpn" for i in r["issues"]) else "ok"
+        if any(i["kind"] == "bot_error" for i in r["issues"]):
+            vpn += " (bot lỗi)"
         rows.append([r["market"], vpn, str(b.get("vpn_tries", "?")), str(b.get("vpn_seconds", "?")),
                      str(b.get("check_seconds", "?")), r.get("exit_country") or "?",
                      (r.get("api") or {}).get("country_param") or "?",
@@ -659,7 +686,20 @@ def main(argv=None):
         return 0
     if args.cmd == "check":
         market = load_config()["markets"][args.market]
-        res = run_check(market, args.proxy, Path(args.out), headless=not args.headed)
+        res = None
+        for attempt in (1, 2):  # lỗi bất ngờ của trình duyệt/trang: thử lại 1 lần
+            try:
+                res = run_check(market, args.proxy, Path(args.out), headless=not args.headed)
+                break
+            except Exception as e:
+                err = re.sub(r"\b\d{1,3}(\.\d{1,3}){3}\b", "x.x.x.x", f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")[:200]
+                print(f"{args.market}: lỗi khi kiểm tra (lần {attempt}): {err}", file=sys.stderr)
+        if res is None:
+            # Vẫn ghi kết quả để thị trường không "biến mất" khỏi cảnh báo/báo cáo.
+            res = {"market": args.market, "name": market.get("name", args.market), "url": SITE + market.get("path", "/"),
+                   "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "exit_country": None,
+                   "api": {}, "cards": [], "screenshot": None,
+                   "issues": [{"kind": "bot_error", "severity": "low", "detail": f"Bot lỗi khi kiểm tra: {err}"}]}
         Path(args.out, f"{args.market}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
         # Log công khai: chỉ in tóm tắt, không in IP.
         kinds = ",".join(i["kind"] for i in res["issues"]) or "ok"
