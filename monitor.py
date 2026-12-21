@@ -326,6 +326,19 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
                 sent.append(f"recovered:{code}")
             st.update({"fail_streak": 0, "alerting": False, "since": None, "kinds": [], "last_alert": None})
 
+    # Mọi thị trường đều mất VPN trong lượt này: báo ngay 1 lần (không chờ 3 lượt), báo lại khi có lại.
+    results = [json.loads(f.read_text()) for f in sorted(results_dir.glob("*.json"))]
+    all_vpn_bad = bool(results) and all(any(i["kind"] == "vpn" for i in r["issues"]) for r in results)
+    if all_vpn_bad and not state.get("all_vpn_down"):
+        send(f"⚠️ <b>Lỗi VPN toàn bộ</b>: cả {len(results)} thị trường đều không kết nối được NordVPN. "
+             f"Bot chưa kiểm tra được website lượt này. Xem log job GitHub Actions (nhóm \"log gluetun\").")
+        state["all_vpn_down"] = True
+        sent.append("vpn:all")
+    elif results and not all_vpn_bad and state.get("all_vpn_down"):
+        send("✅ <b>VPN đã kết nối lại</b>, bot kiểm tra website bình thường.")
+        state["all_vpn_down"] = False
+        sent.append("vpn:all-ok")
+
     # Tin tóm tắt mỗi sáng: cho biết bot vẫn sống.
     vn_now = now.astimezone(dt.timezone(dt.timedelta(hours=7)))
     today = vn_now.date().isoformat()

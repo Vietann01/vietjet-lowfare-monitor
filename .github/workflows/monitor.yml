@@ -8,6 +8,11 @@ on:
       markets:
         description: "Chỉ chạy vài nước, ví dụ: VN KR JP (để trống = tất cả)"
         required: false
+      vpn_protocol:
+        description: "Giao thức VPN: udp (mặc định) hoặc tcp (thử nếu udp không kết nối được)"
+        type: choice
+        options: [udp, tcp]
+        default: udp
       telegram_test:
         description: "Chỉ gửi tin nhắn thử Telegram, không kiểm tra website"
         type: boolean
@@ -57,6 +62,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MARKETS: ${{ github.event.inputs.markets }}
+          VPN_PROTOCOL: ${{ github.event.inputs.vpn_protocol || 'udp' }}
         run: bash run_all.sh
 
       - name: Lưu trạng thái

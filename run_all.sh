@@ -31,23 +31,47 @@ if [[ -n "${MARKETS:-}" ]]; then
 fi
 echo "Thị trường: ${#ROWS[@]}"
 
+VPN_PROTOCOL="${VPN_PROTOCOL:-udp}"   # udp (nhanh) hoặc tcp (dễ đi qua tường lửa hơn)
+VPN_WAIT="${VPN_WAIT:-150}"           # số giây tối đa chờ VPN lên
+echo "VPN: NordVPN OpenVPN/$VPN_PROTOCOL, chờ tối đa ${VPN_WAIT}s mỗi nước"
+
 start_vpn() { # $1=code $2=country $3=port
-  docker run -d --rm --name "gt_$1" \
+  # Không dùng --rm: nếu gluetun tự thoát (ví dụ sai mật khẩu) vẫn còn container để đọc log.
+  docker rm -f "gt_$1" >/dev/null 2>&1 || true
+  docker run -d --name "gt_$1" \
     --cap-add=NET_ADMIN --device /dev/net/tun \
-    -e VPN_SERVICE_PROVIDER=nordvpn -e VPN_TYPE=openvpn \
+    -e VPN_SERVICE_PROVIDER=nordvpn -e VPN_TYPE=openvpn -e OPENVPN_PROTOCOL="$VPN_PROTOCOL" \
     -e OPENVPN_USER="$NORDVPN_USER" -e OPENVPN_PASSWORD="$NORDVPN_PASS" \
-    -e SERVER_COUNTRIES="$2" -e HTTPPROXY=on -e LOG_LEVEL=error \
+    -e SERVER_COUNTRIES="$2" -e HTTPPROXY=on -e LOG_LEVEL=info -e UPDATER_PERIOD=0 \
     -p "127.0.0.1:$3:8888" qmcgaw/gluetun:v3 >/dev/null
 }
 
-wait_vpn() { # $1=code ; chờ tối đa 90 giây tới khi container healthy
-  for _ in $(seq 1 45); do
-    s=$(docker inspect -f '{{.State.Health.Status}}' "gt_$1" 2>/dev/null || echo gone)
-    [[ "$s" == healthy ]] && return 0
-    [[ "$s" == gone ]] && return 1
-    sleep 2
+wait_vpn() { # $1=code ; chờ tới khi container healthy
+  local deadline=$((SECONDS + VPN_WAIT))
+  while (( SECONDS < deadline )); do
+    s=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}/{{.State.Status}}' "gt_$1" 2>/dev/null || echo "gone/gone")
+    [[ "$s" == healthy/* ]] && return 0
+    [[ "$s" == */exited || "$s" == */dead || "$s" == gone/* ]] && return 1
+    sleep 3
   done
   return 1
+}
+
+# In log gluetun nhưng che IP và thông tin đăng nhập (repo public).
+show_vpn_log() { # $1=code
+  echo "::group::$1 – log gluetun (40 dòng cuối, đã che IP/tài khoản)"
+  docker inspect -f 'Trạng thái container: {{.State.Status}}, exit code {{.State.ExitCode}}' "gt_$1" 2>&1 || echo "Container gt_$1 không còn."
+  docker logs --tail 40 "gt_$1" 2>&1 | python3 -c '
+import os, re, sys
+secrets = [s for s in (os.environ.get("NORDVPN_USER"), os.environ.get("NORDVPN_PASS")) if s]
+for line in sys.stdin:
+    for s in secrets:
+        line = line.replace(s, "***")
+    line = re.sub(r"\b\d{1,3}(\.\d{1,3}){3}\b", "x.x.x.x", line)
+    line = re.sub(r"\b[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{0,4}){3,7}\b", "x:x::x", line)
+    sys.stdout.write(line)
+'
+  echo "::endgroup::"
 }
 
 i=0
@@ -67,8 +91,8 @@ while (( i < ${#ROWS[@]} )); do
       if wait_vpn "$code"; then
         python monitor.py check --market "$code" --proxy "http://127.0.0.1:${PORTS[$code]}" --out "$RESULTS"
       else
-        echo "$code: gluetun không sẵn sàng. Log gluetun (lỗi gần nhất):"
-        docker logs --tail 5 "gt_$code" 2>&1 | grep -iE "error|auth|fail" | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g' || true
+        echo "::warning::$code: gluetun không kết nối được NordVPN trong ${VPN_WAIT}s."
+        show_vpn_log "$code"
         # Không có VPN: vẫn ghi kết quả "lỗi VPN" để bước alert đếm.
         python - "$code" "$RESULTS" <<'PY'
 import json, sys, datetime as dt
@@ -84,9 +108,18 @@ PY
     pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p"; done
-  for code in "${!PORTS[@]}"; do docker stop "gt_$code" >/dev/null 2>&1 || true; done
+  for code in "${!PORTS[@]}"; do docker rm -f "gt_$code" >/dev/null 2>&1 || true; done
   unset PORTS
   i=$((i + BATCH))
 done
 
 python monitor.py alert --results "$RESULTS" --state state/state.json
+
+# Nếu KHÔNG nước nào kết nối được VPN thì cho job báo đỏ (GitHub cũng gửi mail), không im lặng.
+total=$(ls "$RESULTS"/*.json 2>/dev/null | wc -l)
+vpn_bad=$(grep -l '"kind": "vpn"' "$RESULTS"/*.json 2>/dev/null | wc -l)
+echo "Kết nối VPN lỗi: $vpn_bad/$total"
+if (( total > 0 && vpn_bad == total )); then
+  echo "::error::Tất cả $total thị trường đều không kết nối được NordVPN. Xem nhóm log gluetun ở trên."
+  exit 1
+fi
