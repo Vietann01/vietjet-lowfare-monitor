@@ -538,7 +538,8 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
         if any(i["kind"] in NOT_CHECKED for i in res["issues"]):
             st["vpn_fail_streak"] += 1
             st["last_check"] = res["checked_at"]
-            if st["vpn_fail_streak"] == 3:
+            # Chỉ báo với thị trường đang bật cảnh báo; nước "chỉ theo dõi" chỉ hiện trong báo cáo sáng.
+            if st["vpn_fail_streak"] == 3 and cfg["markets"].get(code, {}).get("alert", True):
                 send(f"⚠️ <b>Lỗi VPN</b> – {esc(res['name'])}: 3 lượt liền chưa kiểm tra được website (lỗi kết nối NordVPN đúng nước hoặc lỗi bot). "
                      f"Bot tạm không kiểm tra được thị trường này.")
                 sent.append(f"vpn:{code}")

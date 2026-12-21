@@ -84,16 +84,16 @@ def test_flap_no_alert():
 
 def test_vpn_failures_not_incident():
     s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
-    s.run(result("VN"), result("JP"))
-    vpn = result("JP", [("vpn", "low")], [])
+    s.run(result("VN"), result("AU"))
+    vpn = result("AU", [("vpn", "low")], [])
     assert s.run(result("VN"), vpn) == []
     assert s.run(result("VN"), vpn) == []
-    assert s.run(result("VN"), vpn) == ["vpn:JP"]          # 3 lượt liền: báo 1 lần
+    assert s.run(result("VN"), vpn) == ["vpn:AU"]          # 3 lượt liền: báo 1 lần
     assert s.run(result("VN"), vpn) == []                  # không lặp
     # mọi nước mất VPN: báo ngay 1 lần, có lại thì báo
     assert s.run(result("VN", [("vpn", "low")], []), vpn) == ["vpn:all"]
     assert s.run(result("VN", [("vpn", "low")], []), vpn) == []
-    assert s.run(result("VN"), result("JP")) == ["vpn:all-ok"]
+    assert s.run(result("VN"), result("AU")) == ["vpn:all-ok"]
 
 
 def test_bot_error_not_incident():
@@ -110,6 +110,13 @@ def test_observe_market_never_alerts():
     s.run(result("JP"))  # JP đang để alert: false trong markets.yml
     for _ in range(8):
         assert s.run(result("JP", [("block_few", "high")])) == []
+
+
+def test_observe_market_vpn_quiet():
+    s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
+    s.run(result("VN"), result("MY"))
+    for _ in range(5):  # MY chỉ theo dõi: mất VPN nhiều lượt cũng không nhắn
+        assert s.run(result("VN"), result("MY", [("vpn", "low")], [])) == []
 
 
 def test_daily_report_once_and_late():
