@@ -72,7 +72,8 @@ BATCH="${BATCH:-4}"   # số nước (= số phiên NordVPN) chạy cùng lúc
 RESULTS=results
 rm -rf "$RESULTS" && mkdir -p "$RESULTS"
 
-mapfile -t ROWS < <(python monitor.py list)
+# Chạy tay theo tên nước (MARKETS) thì cho phép cả nước đang tắt, để thử lại kết nối.
+mapfile -t ROWS < <(python monitor.py list ${MARKETS:+--all})
 if [[ -n "${MARKETS:-}" ]]; then
   FILTERED=()
   for r in "${ROWS[@]}"; do [[ " $MARKETS " == *" ${r%%$'\t'*} "* ]] && FILTERED+=("$r"); done

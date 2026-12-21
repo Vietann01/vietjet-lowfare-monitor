@@ -700,7 +700,8 @@ def main(argv=None):
     bp = sub.add_parser("bench")
     bp.add_argument("--results", default="results")
     bp.add_argument("--seconds", type=int, default=0)
-    sub.add_parser("list")
+    lp = sub.add_parser("list")
+    lp.add_argument("--all", action="store_true", help="gồm cả nước đang tắt (khi chạy tay theo tên)")
     sub.add_parser("test-telegram")
     args = ap.parse_args(argv)
 
@@ -711,7 +712,7 @@ def main(argv=None):
 
     if args.cmd == "list":
         for code, m in load_config()["markets"].items():
-            if m.get("enabled", True) and m.get("nord_country"):
+            if (m.get("enabled", True) or args.all) and m.get("nord_country"):
                 print(f"{code}\t{m['nord_country']}")
         return 0
     if args.cmd == "check":
