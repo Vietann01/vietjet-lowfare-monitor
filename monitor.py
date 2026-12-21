@@ -260,6 +260,17 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
                     m = re.search(r"[?&]country=([A-Z]{2})", resp.url)
                     if m:
                         result["api"]["country_param"] = m.group(1)
+                    # Số deal API trả về: phân biệt "đối tác không trả deal" với "trang không vẽ block".
+                    try:
+                        def biggest_list(x):
+                            if isinstance(x, list):
+                                return len(x)
+                            if isinstance(x, dict):
+                                return max([biggest_list(v) for v in x.values()] or [0])
+                            return 0
+                        result["api"]["items"] = biggest_list(resp.json())
+                    except Exception:
+                        pass
 
             page.on("response", on_response)
 
@@ -704,7 +715,8 @@ def main(argv=None):
         # Log công khai: chỉ in tóm tắt, không in IP.
         kinds = ",".join(i["kind"] for i in res["issues"]) or "ok"
         print(f"{args.market}: {len([c for c in res['cards'] if c['visible']])} deal, {kinds}"
-              f" | IP định vị: {res.get('exit_country') or '?'}, website nhận: {res['api'].get('country_param') or '?'}")
+              f" | IP định vị: {res.get('exit_country') or '?'}, website nhận: {res['api'].get('country_param') or '?'}"
+              f", API Leadr: {res['api'].get('calls', 0)} lần gọi, mã {res['api'].get('statuses') or '-'}, {res['api'].get('items', '?')} deal")
         for i in res["issues"]:
             print(f"   - {i['kind']}: {i['detail']}")
         for c in res["cards"]:
