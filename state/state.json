@@ -1,4 +1,5 @@
 {
+ "all_vpn_down": true,
  "last_daily": null,
  "markets": {
   "JP": {
@@ -6,30 +7,30 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-21T03:20:30+00:00",
+   "last_check": "2026-12-21T03:32:05+00:00",
    "prices": {},
    "since": null,
-   "vpn_fail_streak": 1
+   "vpn_fail_streak": 2
   },
   "KR": {
    "alerting": false,
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-21T03:20:30+00:00",
+   "last_check": "2026-12-21T03:32:05+00:00",
    "prices": {},
    "since": null,
-   "vpn_fail_streak": 1
+   "vpn_fail_streak": 2
   },
   "VN": {
    "alerting": false,
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-21T03:20:30+00:00",
+   "last_check": "2026-12-21T03:32:05+00:00",
    "prices": {},
    "since": null,
-   "vpn_fail_streak": 2
+   "vpn_fail_streak": 3
   }
  }
 }
