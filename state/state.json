@@ -3,13 +3,13 @@
  "last_daily": null,
  "markets": {
   "JP": {
-   "alerting": false,
-   "fail_streak": 1,
+   "alerting": true,
+   "fail_streak": 2,
    "kinds": [
     "block_few"
    ],
-   "last_alert": null,
-   "last_check": "2026-12-21T04:11:10+00:00",
+   "last_alert": "2026-12-21T04:21:44+00:00",
+   "last_check": "2026-12-21T04:21:08+00:00",
    "minor_sent": [],
    "prices": {
     "KIX-HAN-JPY": 15946.0
@@ -22,7 +22,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-21T04:11:05+00:00",
+   "last_check": "2026-12-21T04:21:08+00:00",
    "minor_sent": [],
    "prices": {},
    "since": null,
@@ -33,10 +33,17 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-21T04:11:05+00:00",
-   "prices": {},
+   "last_check": "2026-12-21T04:21:03+00:00",
+   "minor_sent": [],
+   "prices": {
+    "DAD-HAN-VND": 90000.0,
+    "HAN-NRT-VND": 690000.0,
+    "SGN-MEL-VND": 480000.0,
+    "SGN-SYD-VND": 480000.0,
+    "SGN-VII-VND": 490000.0
+   },
    "since": null,
-   "vpn_fail_streak": 7
+   "vpn_fail_streak": 0
   }
  }
 }
