@@ -401,6 +401,49 @@ def site_issues(res: dict) -> list[dict]:
     return [i for i in res["issues"] if i["kind"] != "vpn"]
 
 
+def market_status(r: dict) -> tuple[str, str]:
+    """(nhóm, mô tả) của 1 kết quả: nhóm là ok / bad / vpn."""
+    if any(i["kind"] == "vpn" for i in r["issues"]):
+        return "vpn", "⚠️ Lỗi VPN, chưa kiểm tra được website"
+    det = [i["detail"] for i in site_issues(r)]
+    n = len([c for c in r.get("cards", []) if c.get("visible")])
+    return ("bad" if det else "ok"), f"{n} deal – " + (("🔴 " + " ".join(det))[:600] if det else "✅ OK")
+
+
+def report_album(results: list[dict]) -> list[tuple[str, str]]:
+    return [(r["screenshot"], f"{r['name']} ({r['market']}): {market_status(r)[1]}")
+            for r in results if r.get("screenshot") and Path(r["screenshot"]).exists()]
+
+
+def run_report(results_dir: Path, requested_by: str = "") -> None:
+    """Báo cáo theo yêu cầu (bấm nút trong Telegram): gửi ngay tình trạng + ảnh, không đụng trạng thái cảnh báo."""
+    results = [json.loads(f.read_text()) for f in sorted(results_dir.glob("*.json"))]
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=7)))
+    groups = {"ok": [], "bad": [], "vpn": []}
+    for r in results:
+        groups[market_status(r)[0]].append(r)
+    lines = [f"📋 <b>Báo cáo kiểm tra lúc {now.strftime('%H:%M %d/%m')}</b> (giờ VN)"
+             + (f" – theo yêu cầu của {esc(requested_by)}" if requested_by else ""),
+             f"{len(results)} thị trường: ✅ {len(groups['ok'])} OK · 🔴 {len(groups['bad'])} sự cố · ⚠️ {len(groups['vpn'])} lỗi VPN"]
+    if groups["bad"]:
+        lines.append("\n<b>Cần điều chỉnh:</b>")
+        for r in groups["bad"]:
+            lines.append(f"🔴 <b>{esc(r['name'])} ({r['market']})</b> – {esc(r['url'])}")
+            lines += [f"   • {esc(i['detail'])}" for i in site_issues(r)[:6]]
+    if groups["ok"]:
+        lines.append("\n✅ Bình thường: " + ", ".join(f"{esc(r['name'])} ({r['market']})" for r in groups["ok"]))
+    if groups["vpn"]:
+        lines.append("⚠️ Chưa kiểm tra được (lỗi VPN): " + ", ".join(r["market"] for r in groups["vpn"]))
+    msg = ""
+    for ln in lines:  # tách theo dòng, mỗi tin < 4096 ký tự
+        if len(msg) + len(ln) > 3800:
+            telegram("sendMessage", {"text": msg, "disable_web_page_preview": "true"}); msg = ""
+        msg += ln + "\n"
+    if msg:
+        telegram("sendMessage", {"text": msg, "disable_web_page_preview": "true"})
+    send_album(report_album(results))
+
+
 def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind_minutes: int = 120,
               daily_hour_vn: int = 8) -> dict:
     cfg = load_config()
@@ -499,18 +542,7 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
              f"Đang theo dõi {len(enabled)} thị trường.\n"
              f"Đang có sự cố: {', '.join(bad) or 'không'}\n"
              f"Lỗi VPN: {', '.join(vpn) or 'không'}")
-        # Kèm ảnh block của từng thị trường trong lượt này (album tối đa 10 ảnh/tin).
-        album = []
-        for r in results:
-            if any(i["kind"] == "vpn" for i in r["issues"]):
-                status = "⚠️ lỗi VPN, chưa kiểm tra được"
-            else:
-                det = [i["detail"] for i in site_issues(r)]
-                n = len([c for c in r.get("cards", []) if c.get("visible")])
-                status = f"{n} deal – " + (("🔴 " + " ".join(det))[:600] if det else "✅ OK")
-            if r.get("screenshot") and Path(r["screenshot"]).exists():
-                album.append((r["screenshot"], f"{r['name']} ({r['market']}): {status}"))
-        send_album(album)
+        send_album(report_album(results))
         if not force:
             state["last_daily"] = today
         sent.append("daily")
@@ -532,6 +564,9 @@ def main(argv=None):
     a = sub.add_parser("alert")
     a.add_argument("--results", default="results")
     a.add_argument("--state", default="state/state.json")
+    rp = sub.add_parser("report")
+    rp.add_argument("--results", default="results")
+    rp.add_argument("--by", default="")
     sub.add_parser("list")
     sub.add_parser("test-telegram")
     args = ap.parse_args(argv)
@@ -558,6 +593,9 @@ def main(argv=None):
             print(f"   - {i['kind']}: {i['detail']}")
         for c in res["cards"]:
             print(f"   * {c['from']}-{c['to']} {'' if c['visible'] else '(ẩn) '}{c['text'][:80]}")
+        return 0
+    if args.cmd == "report":
+        run_report(Path(args.results), args.by)
         return 0
     if args.cmd == "alert":
         out = run_alert(Path(args.results), Path(args.state))

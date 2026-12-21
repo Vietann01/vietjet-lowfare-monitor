@@ -184,6 +184,11 @@ PY
   i=$((i + BATCH))
 done
 
+if [[ -n "${ON_DEMAND:-}" ]]; then
+  # Chạy từ nút bấm trong Telegram: gửi báo cáo ngay, không đụng trạng thái cảnh báo định kỳ.
+  python monitor.py report --results "$RESULTS" --by "${REQUESTED_BY:-}"
+  exit 0
+fi
 python monitor.py alert --results "$RESULTS" --state state/state.json
 
 # Nếu KHÔNG nước nào kết nối được VPN thì cho job báo đỏ (GitHub cũng gửi mail), không im lặng.

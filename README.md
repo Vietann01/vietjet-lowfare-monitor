@@ -49,3 +49,6 @@ pip install -r requirements.txt && python -m playwright install chromium
 python monitor.py check --market VN --out results     # không qua VPN
 python monitor.py alert --results results --state state/state.json   # thiếu biến TELEGRAM_* thì chỉ in ra màn hình
 ```
+
+## Menu Telegram (kiểm tra theo yêu cầu)
+Xem [telegram-menu/README.md](telegram-menu/README.md): bấm nút trong Telegram để kiểm tra ngay 1 thị trường hoặc tất cả, nhận báo cáo + ảnh.

@@ -22,13 +22,24 @@ on:
         description: "Gửi ngay báo cáo tổng hợp kèm ảnh (như báo cáo 8h sáng) sau lượt kiểm tra"
         type: boolean
         default: false
+      on_demand:
+        description: "(Dùng cho menu Telegram) Chỉ gửi báo cáo ngay, không đụng trạng thái cảnh báo"
+        type: boolean
+        default: false
+      reply_chat:
+        description: "(Dùng cho menu Telegram) Chat ID nhận báo cáo; trống = TELEGRAM_CHAT_ID"
+        required: false
+      requested_by:
+        description: "(Dùng cho menu Telegram) Tên người bấm"
+        required: false
       telegram_test:
         description: "Chỉ gửi tin nhắn thử Telegram, không kiểm tra website"
         type: boolean
         default: false
 
 concurrency:
-  group: lowfare-monitor
+  # Lượt định kỳ xếp hàng chung 1 nhóm; lượt bấm từ Telegram chạy riêng, không bị hủy.
+  group: ${{ github.event.inputs.on_demand == 'true' && format('lowfare-ondemand-{0}', github.run_id) || 'lowfare-monitor' }}
   cancel-in-progress: false
 
 permissions:
@@ -70,7 +81,9 @@ jobs:
           NORDVPN_PASS: ${{ secrets.NORDVPN_PASS }}
           NORDVPN_TOKEN: ${{ secrets.NORDVPN_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ github.event.inputs.reply_chat || secrets.TELEGRAM_CHAT_ID }}
+          ON_DEMAND: ${{ github.event.inputs.on_demand == 'true' && '1' || '' }}
+          REQUESTED_BY: ${{ github.event.inputs.requested_by }}
           MARKETS: ${{ github.event.inputs.markets }}
           FORCE_DAILY: ${{ github.event.inputs.daily_report == 'true' && '1' || '' }}
           VPN_TYPE: ${{ github.event.inputs.vpn_type || 'auto' }}
@@ -78,7 +91,7 @@ jobs:
         run: bash run_all.sh
 
       - name: Lưu trạng thái
-        if: always()
+        if: ${{ always() && github.event.inputs.on_demand != 'true' }}
         run: |
           git config user.name "lowfare-bot"
           git config user.email "lowfare-bot@users.noreply.github.com"
