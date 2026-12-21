@@ -360,7 +360,14 @@ def telegram(method: str, data: dict, files: dict | None = None) -> bool:
 
 
 def send(text: str, photo: str | None = None):
-    if photo and Path(photo).exists() and len(text) <= 1000:
+    if photo and Path(photo).exists() and len(text) > 1000:
+        # Chú thích ảnh tối đa 1024 ký tự: ảnh kèm phần đầu, phần còn lại gửi tin riêng.
+        cut = text.rfind("\n", 0, 1000)
+        cut = cut if cut > 0 else 1000
+        send(text[:cut], photo)
+        telegram("sendMessage", {"text": text[cut:].strip(), "disable_web_page_preview": "true"})
+        return
+    if photo and Path(photo).exists():
         with open(photo, "rb") as f:
             if telegram("sendPhoto", {"caption": text}, {"photo": f}):
                 return
@@ -410,9 +417,25 @@ def market_status(r: dict) -> tuple[str, str]:
     return ("bad" if det else "ok"), f"{n} deal – " + (("🔴 " + " ".join(det))[:600] if det else "✅ OK")
 
 
+def routes_lines(r: dict, limit: int = 12) -> list[str]:
+    """Các chặng thấy trong block, dạng: "SGN-VII Một chiều | Tp. Hồ Chí Minh | Vinh | 490,000 VND"."""
+    cards = [c for c in r.get("cards", []) if c.get("visible")]
+    out = [f"✈️ {c.get('from')}-{c.get('to')} {(c.get('text') or '').strip()[:90]}" for c in cards[:limit]]
+    if len(cards) > limit:
+        out.append(f"… và {len(cards) - limit} chặng khác")
+    return out
+
+
 def report_album(results: list[dict]) -> list[tuple[str, str]]:
-    return [(r["screenshot"], f"{r['name']} ({r['market']}): {market_status(r)[1]}")
-            for r in results if r.get("screenshot") and Path(r["screenshot"]).exists()]
+    items = []
+    for r in results:
+        if r.get("screenshot") and Path(r["screenshot"]).exists():
+            cap = f"{r['name']} ({r['market']}): {market_status(r)[1]}"
+            routes = routes_lines(r)
+            if routes:
+                cap += "\n" + "\n".join(routes)
+            items.append((r["screenshot"], cap[:1000]))
+    return items
 
 
 def run_report(results_dir: Path, requested_by: str = "") -> None:
@@ -430,8 +453,13 @@ def run_report(results_dir: Path, requested_by: str = "") -> None:
         for r in groups["bad"]:
             lines.append(f"🔴 <b>{esc(r['name'])} ({r['market']})</b> – {esc(r['url'])}")
             lines += [f"   • {esc(i['detail'])}" for i in site_issues(r)[:6]]
+            lines += [f"   {esc(x)}" for x in routes_lines(r)]
     if groups["ok"]:
-        lines.append("\n✅ Bình thường: " + ", ".join(f"{esc(r['name'])} ({r['market']})" for r in groups["ok"]))
+        lines.append("\n<b>✅ Bình thường:</b>")
+        for r in groups["ok"]:
+            n = len([c for c in r.get("cards", []) if c.get("visible")])
+            lines.append(f"✅ <b>{esc(r['name'])} ({r['market']})</b> – {n} deal")
+            lines += [f"   {esc(x)}" for x in routes_lines(r)]
     if groups["vpn"]:
         lines.append("⚠️ Chưa kiểm tra được (lỗi VPN): " + ", ".join(r["market"] for r in groups["vpn"]))
     msg = ""
@@ -505,6 +533,8 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
                          f"Trang: {esc(res['url'])}",
                          f"Từ: {vn_time(st['since'])} (giờ VN)"]
                 lines += [f"• {esc(i['detail'])}" for i in serious[:8]]
+                routes = routes_lines(res)
+                lines += ["", f"<b>Chặng đang hiển thị ({len([c for c in res.get('cards', []) if c.get('visible')])}):</b>"] + [esc(x) for x in routes] if routes else ["", "Không có chặng nào hiển thị."]
                 send("\n".join(lines), res.get("screenshot"))
                 st["alerting"] = True
                 st["last_alert"] = now.isoformat(timespec="seconds")
