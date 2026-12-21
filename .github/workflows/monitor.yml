@@ -54,11 +54,12 @@ concurrency:
 
 permissions:
   contents: write   # để commit state/state.json (giữ trạng thái + giữ repo "hoạt động")
+  actions: read     # để xem có lượt nào khác đang chạy (xếp hàng dùng NordVPN)
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50   # gồm cả thời gian xếp hàng chờ lượt khác (tối đa 25 phút)
     steps:
       - uses: actions/checkout@v5
 
@@ -101,6 +102,22 @@ jobs:
             echo "::error::THIẾU SECRET TELEGRAM_BOT_TOKEN hoặc TELEGRAM_CHAT_ID"; exit 1
           fi
           python monitor.py test-telegram
+
+      - name: Xếp hàng chờ lượt khác dùng NordVPN xong
+        # NordVPN giới hạn 10 thiết bị. Hai lượt chạy chồng nhau (lượt định kỳ + bấm menu/benchtest)
+        # làm vượt giới hạn, VPN của nhiều nước không nối được (benchtest 21/12: CZ chạy riêng nối ngay,
+        # chạy chồng thì hỏng). Lượt nào bắt đầu sau thì chờ lượt trước xong (tối đa 25 phút).
+        if: ${{ github.event.inputs.telegram_test != 'true' && steps.guard.outputs.skip != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 75); do
+            ahead=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/monitor.yml/runs?status=in_progress&per_page=50" \
+                    --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID)] | length" 2>/dev/null || echo 0)
+            [ "$ahead" = "0" ] && { echo "Không có lượt nào chạy trước, bắt đầu."; exit 0; }
+            echo "Đang có $ahead lượt chạy trước, chờ... ($((i*20))s)"; sleep 20
+          done
+          echo "::warning::Chờ quá 25 phút, chạy luôn."
 
       - name: Kiểm tra các thị trường
         if: ${{ github.event.inputs.telegram_test != 'true' && steps.guard.outputs.skip != 'true' }}

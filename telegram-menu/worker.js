@@ -101,7 +101,7 @@ async function startCheck(env, repo, chatId, code, by) {
   });
   if (r.status === 204) {
     const what = code === "ALL" ? "<b>tất cả thị trường</b> (khoảng 10–15 phút)" : `<b>${code}</b> (khoảng 3–5 phút)`;
-    return send(env, chatId, `⏳ Đã bắt đầu kiểm tra ${what}. Báo cáo kèm ảnh sẽ gửi tại đây.`);
+    return send(env, chatId, `⏳ Đã bắt đầu kiểm tra ${what}. Nếu bot đang có lượt kiểm tra định kỳ thì sẽ chờ lượt đó xong trước (thêm tối đa ~15 phút). Báo cáo kèm ảnh sẽ gửi tại đây.`);
   }
   console.log("Dispatch lỗi", r.status, (await r.text()).slice(0, 300)); // chỉ hiện trong log Cloudflare
   return send(env, chatId, `❌ Chưa bắt đầu kiểm tra được (mã lỗi ${r.status}). Vui lòng báo quản trị viên.`);
