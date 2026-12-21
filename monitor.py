@@ -473,10 +473,10 @@ def run_report(results_dir: Path, requested_by: str = "") -> None:
 
 
 def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind_minutes: int = 120,
-              daily_hour_vn: int = 8) -> dict:
+              daily_hour_vn: int = 8, now: dt.datetime | None = None) -> dict:
     cfg = load_config()
     state = json.loads(state_path.read_text()) if state_path.exists() else {"markets": {}, "last_daily": None}
-    now = dt.datetime.now(dt.timezone.utc)
+    now = now or dt.datetime.now(dt.timezone.utc)
     sent = []
 
     for f in sorted(results_dir.glob("*.json")):
@@ -559,11 +559,12 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
         state["all_vpn_down"] = False
         sent.append("vpn:all-ok")
 
-    # Tin tóm tắt mỗi sáng: cho biết bot vẫn sống.
+    # Tin tóm tắt mỗi sáng: cho biết bot vẫn sống. Gửi ở lượt đầu tiên từ 8h (giờ VN) trở đi,
+    # để lịch chạy có trễ (không có lượt nào trong khung 8:00–8:59) thì vẫn có báo cáo.
     vn_now = now.astimezone(dt.timezone(dt.timedelta(hours=7)))
     today = vn_now.date().isoformat()
     force = bool(os.environ.get("FORCE_DAILY"))
-    if force or (vn_now.hour == daily_hour_vn and state.get("last_daily") != today):
+    if force or (vn_now.hour >= daily_hour_vn and state.get("last_daily") != today):
         ms = state["markets"]
         bad = [c for c, s in ms.items() if s.get("alerting")]
         vpn = [c for c, s in ms.items() if s.get("vpn_fail_streak", 0) >= 3]
@@ -582,6 +583,42 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
     return {"sent": sent}
 
 
+# ---------------------------------------------------------------- bench
+def run_bench(results_dir: Path, total_seconds: int = 0) -> str:
+    """Bảng số đo từng thị trường (in ra log và ghi vào Summary của lượt chạy GitHub)."""
+    rows = []
+    for f in sorted(results_dir.glob("*.json")):
+        r = json.loads(f.read_text())
+        b = {}
+        bf = f.with_suffix(".bench")
+        if bf.exists():
+            try:
+                b = json.loads(bf.read_text())
+            except ValueError:
+                pass
+        kinds = ",".join(i["kind"] for i in r["issues"]) or "ok"
+        vpn = "lỗi" if any(i["kind"] == "vpn" for i in r["issues"]) else "ok"
+        rows.append([r["market"], vpn, str(b.get("vpn_tries", "?")), str(b.get("vpn_seconds", "?")),
+                     str(b.get("check_seconds", "?")), r.get("exit_country") or "?",
+                     (r.get("api") or {}).get("country_param") or "?",
+                     str(len([c for c in r.get("cards", []) if c.get("visible")])),
+                     str(r.get("block_seconds") or "-"), kinds])
+    head = ["Nước", "VPN", "Số server thử", "Nối VPN (s)", "Kiểm tra (s)", "IP định vị", "Website nhận",
+            "Deal", "Block hiện (s)", "Kết quả"]
+    vpn_ok = sum(1 for x in rows if x[1] == "ok")
+    site_ok = sum(1 for x in rows if x[9] == "ok")
+    md = [f"### Benchtest: {len(rows)} thị trường, tổng {total_seconds} giây",
+          f"VPN ok {vpn_ok}/{len(rows)} · website ok {site_ok}/{len(rows)}", "",
+          "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    md += ["| " + " | ".join(x) + " |" for x in rows]
+    text = "\n".join(md)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+    return text
+
+
 # ---------------------------------------------------------------- cli
 def main(argv=None):
     ap = argparse.ArgumentParser()
@@ -597,6 +634,9 @@ def main(argv=None):
     rp = sub.add_parser("report")
     rp.add_argument("--results", default="results")
     rp.add_argument("--by", default="")
+    bp = sub.add_parser("bench")
+    bp.add_argument("--results", default="results")
+    bp.add_argument("--seconds", type=int, default=0)
     sub.add_parser("list")
     sub.add_parser("test-telegram")
     args = ap.parse_args(argv)
@@ -623,6 +663,9 @@ def main(argv=None):
             print(f"   - {i['kind']}: {i['detail']}")
         for c in res["cards"]:
             print(f"   * {c['from']}-{c['to']} {'' if c['visible'] else '(ẩn) '}{c['text'][:80]}")
+        return 0
+    if args.cmd == "bench":
+        run_bench(Path(args.results), args.seconds)
         return 0
     if args.cmd == "report":
         run_report(Path(args.results), args.by)

@@ -2,7 +2,10 @@ name: lowfare-monitor
 
 on:
   schedule:
-    - cron: "*/20 * * * *"   # 20 phút/lần (GitHub có thể trễ vài phút lúc cao điểm)
+    # Lịch của GitHub chỉ là DỰ PHÒNG: thực tế GitHub bỏ/trễ rất nhiều lượt (có ngày chỉ 3-4 lượt).
+    # Nhịp chính 20 phút/lần do Cloudflare Worker gọi workflow_dispatch (xem telegram-menu/README.md).
+    # Lượt cron này tự bỏ qua nếu vừa có lượt kiểm tra trong 15 phút gần nhất.
+    - cron: "*/20 * * * *"
   workflow_dispatch:
     inputs:
       markets:
@@ -32,6 +35,13 @@ on:
       requested_by:
         description: "(Dùng cho menu Telegram) Tên người bấm"
         required: false
+      benchtest:
+        description: "Benchtest: chạy đủ, in bảng số đo, KHÔNG gửi Telegram, không đổi trạng thái"
+        type: boolean
+        default: false
+      batch:
+        description: "Số nước chạy song song mỗi nhóm (mặc định 6)"
+        required: false
       telegram_test:
         description: "Chỉ gửi tin nhắn thử Telegram, không kiểm tra website"
         type: boolean
@@ -39,7 +49,7 @@ on:
 
 concurrency:
   # Lượt định kỳ xếp hàng chung 1 nhóm; lượt bấm từ Telegram chạy riêng, không bị hủy.
-  group: ${{ github.event.inputs.on_demand == 'true' && format('lowfare-ondemand-{0}', github.run_id) || 'lowfare-monitor' }}
+  group: ${{ (github.event.inputs.on_demand == 'true' || github.event.inputs.benchtest == 'true') && format('lowfare-ondemand-{0}', github.run_id) || 'lowfare-monitor' }}
   cancel-in-progress: false
 
 permissions:
@@ -52,12 +62,30 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Bỏ qua nếu vừa kiểm tra (lượt cron dự phòng)
+        id: guard
+        if: ${{ github.event_name == 'schedule' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, datetime as dt
+          try:
+              ms = json.load(open("state/state.json")).get("markets", {}).values()
+              last = max(dt.datetime.fromisoformat(m["last_check"]) for m in ms if m.get("last_check"))
+              age = (dt.datetime.now(dt.timezone.utc) - last).total_seconds() / 60
+          except Exception:
+              age = 999
+          print(f"skip={'true' if age < 15 else 'false'}")
+          print(f"Lượt kiểm tra gần nhất cách đây {age:.0f} phút", file=__import__('sys').stderr)
+          PY
+
       - uses: actions/setup-python@v6
+        if: ${{ steps.guard.outputs.skip != 'true' }}
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Cài thư viện
+        if: ${{ steps.guard.outputs.skip != 'true' }}
         run: |
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
@@ -75,7 +103,7 @@ jobs:
           python monitor.py test-telegram
 
       - name: Kiểm tra các thị trường
-        if: ${{ github.event.inputs.telegram_test != 'true' }}
+        if: ${{ github.event.inputs.telegram_test != 'true' && steps.guard.outputs.skip != 'true' }}
         env:
           NORDVPN_USER: ${{ secrets.NORDVPN_USER }}
           NORDVPN_PASS: ${{ secrets.NORDVPN_PASS }}
@@ -88,10 +116,12 @@ jobs:
           FORCE_DAILY: ${{ github.event.inputs.daily_report == 'true' && '1' || '' }}
           VPN_TYPE: ${{ github.event.inputs.vpn_type || 'auto' }}
           VPN_PROTOCOL: ${{ github.event.inputs.vpn_protocol || 'tcp' }}
+          BENCHTEST: ${{ github.event.inputs.benchtest == 'true' && '1' || '' }}
+          BATCH: ${{ github.event.inputs.batch || '6' }}
         run: bash run_all.sh
 
       - name: Lưu trạng thái
-        if: ${{ always() && github.event.inputs.on_demand != 'true' }}
+        if: ${{ always() && github.event.inputs.on_demand != 'true' && github.event.inputs.benchtest != 'true' && steps.guard.outputs.skip != 'true' }}
         run: |
           git config user.name "lowfare-bot"
           git config user.email "lowfare-bot@users.noreply.github.com"

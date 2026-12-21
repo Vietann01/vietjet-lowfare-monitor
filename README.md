@@ -4,7 +4,7 @@ Bot kiểm tra block "Ưu đãi" trên trang chủ vietjetair.com, mỗi 20 phú
 
 ## Cách hoạt động
 
-1. GitHub Actions chạy `run_all.sh` theo lịch 20 phút/lần.
+1. Cloudflare Worker gọi GitHub Actions chạy `run_all.sh` 20 phút/lần (lịch của GitHub chỉ là dự phòng vì hay bị bỏ lượt).
 2. Với mỗi nước, bot bật một container [gluetun](https://github.com/qdm12/gluetun) kết nối NordVPN tới nước đó. Container mở một HTTP proxy.
 3. `monitor.py check` mở trang bằng Chromium qua proxy đó. Trước tiên bot xác minh IP thoát ra đúng nước, rồi chấm các điều kiện dưới đây.
 4. `monitor.py alert` so kết quả với lượt trước (`state/state.json`) rồi gửi Telegram.
@@ -20,7 +20,7 @@ Bot kiểm tra block "Ưu đãi" trên trang chủ vietjetair.com, mỗi 20 phú
 | Sai tiền tệ, hoặc website nhận sai thị trường | Trung bình |
 | Block hiện chậm hơn `slow_seconds`, hoặc giá nhảy quá `price_jump_percent` | Thấp |
 
-Để không spam, bot chỉ báo sự cố khi lỗi xuất hiện **2 lượt liên tiếp**, nhắc lại mỗi 60 phút nếu chưa khắc phục, và báo "đã hồi phục" khi hết lỗi. Mỗi sáng lúc 8h (giờ VN), bot gửi một tin tóm tắt. Nếu VPN lỗi, bot báo riêng là "Lỗi VPN" và không tính là sự cố website.
+Để không spam, bot chỉ báo sự cố khi lỗi xuất hiện **2 lượt liên tiếp**, nhắc lại mỗi 2 giờ nếu chưa khắc phục, và báo "đã hồi phục" khi hết lỗi. Mỗi sáng từ 8h (giờ VN), lượt chạy đầu tiên gửi một tin tóm tắt kèm ảnh. Nếu VPN lỗi, bot báo riêng là "Lỗi VPN" và không tính là sự cố website.
 
 ## Cài đặt (khoảng 15 phút)
 
@@ -52,3 +52,8 @@ python monitor.py alert --results results --state state/state.json   # thiếu b
 
 ## Menu Telegram (kiểm tra theo yêu cầu)
 Xem [telegram-menu/README.md](telegram-menu/README.md): bấm nút trong Telegram để kiểm tra ngay 1 thị trường hoặc tất cả, nhận báo cáo + ảnh.
+
+## Benchtest (chạy thử không gửi Telegram)
+Tab *Actions* > **lowfare-monitor** > *Run workflow*, đánh dấu **benchtest**. Lượt chạy kiểm tra đủ các thị trường, in bảng số đo (VPN, thời gian, số deal, lỗi) vào phần Summary, chạy logic cảnh báo trên bản sao trạng thái và chỉ in tin nhắn ra log, không gửi Telegram, không đổi `state/state.json`.
+
+Kiểm thử logic cảnh báo trên máy (không cần mạng): `python tests/test_alert.py`.

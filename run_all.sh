@@ -110,11 +110,12 @@ proxy_ok() { # $1=port
 # gluetun cứ thử lại đúng server cũ nếu server đó chết, nên quá hạn thì tạo lại container để đổi server.
 wait_vpn() { # $1=code $2=country $3=port
   local try deadline s
+  VPN_TRY_USED=$VPN_TRIES
   for try in $(seq 1 "$VPN_TRIES"); do
     (( try > 1 )) && { echo "$1: lần $((try-1)) không lên, đổi server khác"; start_vpn "$1" "$2" "$3"; }
     deadline=$((SECONDS + VPN_TRY_SECONDS))
     while (( SECONDS < deadline )); do
-      proxy_ok "$3" && { echo "$1: VPN đã kết nối (lần $try)"; return 0; }
+      proxy_ok "$3" && { echo "$1: VPN đã kết nối (lần $try)"; VPN_TRY_USED=$try; return 0; }
       s=$(docker inspect -f '{{.State.Status}}' "gt_$1" 2>/dev/null || echo gone)
       [[ "$s" == exited || "$s" == dead || "$s" == gone ]] && break
       if docker logs --tail 20 "gt_$1" 2>&1 | grep -q AUTH_FAILED; then
@@ -145,7 +146,9 @@ for line in sys.stdin:
 }
 
 i=0
+T_START=$SECONDS
 while (( i < ${#ROWS[@]} )); do
+  t_batch=$SECONDS
   chunk=("${ROWS[@]:i:BATCH}")
   port=8801
   declare -A PORTS=() COUNTRY=()
@@ -158,9 +161,14 @@ while (( i < ${#ROWS[@]} )); do
   pids=()
   for code in "${!PORTS[@]}"; do
     (
+      t_vpn=$SECONDS
       if wait_vpn "$code" "${COUNTRY[$code]}" "${PORTS[$code]}"; then
+        t_chk=$SECONDS
         python monitor.py check --market "$code" --proxy "http://127.0.0.1:${PORTS[$code]}" --out "$RESULTS"
+        # Số đo cho benchtest: thời gian nối VPN, số server phải thử, thời gian kiểm tra trang.
+        echo "{\"vpn_seconds\": $((t_chk - t_vpn)), \"vpn_tries\": $VPN_TRY_USED, \"check_seconds\": $((SECONDS - t_chk))}" > "$RESULTS/$code.bench"
       else
+        echo "{\"vpn_seconds\": $((SECONDS - t_vpn)), \"vpn_tries\": $VPN_TRIES, \"check_seconds\": 0}" > "$RESULTS/$code.bench"
         echo "::warning::$code: gluetun không kết nối được NordVPN sau $VPN_TRIES server."
         show_vpn_log "$code" > "$RESULTS/$code.vpnlog"   # in sau, để log các nước không chen lẫn nhau
         # Không có VPN: vẫn ghi kết quả "lỗi VPN" để bước alert đếm.
@@ -181,8 +189,19 @@ PY
   for code in "${!PORTS[@]}"; do [[ -f "$RESULTS/$code.vpnlog" ]] && cat "$RESULTS/$code.vpnlog"; done
   for code in "${!PORTS[@]}"; do docker rm -f "gt_$code" >/dev/null 2>&1 || true; done
   unset PORTS COUNTRY
+  echo "Nhóm $((i / BATCH + 1)): ${#chunk[@]} nước, $((SECONDS - t_batch)) giây"
   i=$((i + BATCH))
 done
+echo "Tổng thời gian kiểm tra các thị trường: $((SECONDS - T_START)) giây"
+python monitor.py bench --results "$RESULTS" --seconds "$((SECONDS - T_START))" || true
+
+if [[ -n "${BENCHTEST:-}" ]]; then
+  # Benchtest: chạy logic cảnh báo trên BẢN SAO trạng thái, KHÔNG gửi Telegram (chỉ in ra log),
+  # không ghi đè state/state.json (bước lưu trạng thái cũng bỏ qua).
+  cp state/state.json /tmp/bench-state.json 2>/dev/null || true
+  env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID python monitor.py alert --results "$RESULTS" --state /tmp/bench-state.json
+  exit 0
+fi
 
 if [[ -n "${ON_DEMAND:-}" ]]; then
   # Chạy từ nút bấm trong Telegram: gửi báo cáo ngay, không đụng trạng thái cảnh báo định kỳ.

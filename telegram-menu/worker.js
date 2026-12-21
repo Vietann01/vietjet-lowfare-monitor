@@ -15,6 +15,14 @@ const DEFAULT_REPO = "Vietann01/vietjet-lowfare-monitor";
 const WORKFLOW = "monitor.yml";
 
 export default {
+  // Nhịp chính của bot: Cloudflare Cron Trigger (*/20 * * * *) gọi lượt kiểm tra định kỳ.
+  // Lịch "schedule" của GitHub rất hay bị bỏ/trễ hàng giờ nên chỉ dùng làm dự phòng.
+  async scheduled(event, env, ctx) {
+    const repo = env.GITHUB_REPO || DEFAULT_REPO;
+    const r = await dispatch(env, repo, {});
+    if (r.status !== 204) console.log("Cron dispatch lỗi", r.status, (await r.text()).slice(0, 300));
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const repo = env.GITHUB_REPO || DEFAULT_REPO;
@@ -76,16 +84,20 @@ async function onButton(env, repo, q) {
   await startCheck(env, repo, chatId, m[1], who(q.from));
 }
 
-async function startCheck(env, repo, chatId, code, by) {
-  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW}/dispatches`, {
+function dispatch(env, repo, inputs) {
+  return fetch(`https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW}/dispatches`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lowfare-telegram-menu",
     },
-    body: JSON.stringify({ ref: "main", inputs: {
-      markets: code === "ALL" ? "" : code, on_demand: "true", reply_chat: String(chatId), requested_by: by,
-    } }),
+    body: JSON.stringify({ ref: "main", inputs }),
+  });
+}
+
+async function startCheck(env, repo, chatId, code, by) {
+  const r = await dispatch(env, repo, {
+    markets: code === "ALL" ? "" : code, on_demand: "true", reply_chat: String(chatId), requested_by: by,
   });
   if (r.status === 204) {
     const what = code === "ALL" ? "<b>tất cả thị trường</b> (khoảng 10–15 phút)" : `<b>${code}</b> (khoảng 3–5 phút)`;

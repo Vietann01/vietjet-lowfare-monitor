@@ -47,6 +47,14 @@ Nếu trang hiện `setWebhook: {"ok":true,...}` là đã xong. Vào Telegram, g
 
 > Nếu muốn dùng menu trong một nhóm Telegram: thêm bot vào nhóm, gõ `/id` trong nhóm để lấy Chat ID (thường bắt đầu bằng `-100`), rồi thêm Chat ID đó vào `ALLOWED_CHAT_IDS`.
 
+### 4. Bật nhịp kiểm tra 20 phút/lần (BẮT BUỘC trước khi vận hành)
+Lịch tự chạy của GitHub rất hay bị bỏ lượt (đo được: có ngày chỉ 3–4 lượt thay vì 72 lượt), nên Worker này làm "đồng hồ" chính:
+1. Trong Worker `lowfare-menu`, vào **Settings > Triggers > Cron Triggers** (hoặc *Trigger Events*), bấm **Add**.
+2. Nhập biểu thức `*/20 * * * *` rồi lưu.
+3. Kiểm tra: khoảng 20 phút sau, tab *Actions* trên GitHub có lượt `lowfare-monitor` mới (sự kiện `workflow_dispatch`).
+
+Lịch của GitHub vẫn giữ làm dự phòng: lượt đó tự bỏ qua nếu vừa có lượt kiểm tra trong 15 phút gần nhất.
+
 ## Bảo mật
 - Chỉ những chat có trong `ALLOWED_CHAT_IDS` mới bấm chạy được. Người lạ sẽ bị từ chối.
 - Telegram phải gửi kèm `WEBHOOK_SECRET` thì Worker mới chấp nhận yêu cầu.
