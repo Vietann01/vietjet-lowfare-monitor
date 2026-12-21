@@ -24,7 +24,7 @@ defaults:
 markets:
   - {code: VN, name: "Việt Nam",     nord_country: "Vietnam",        path: "/vi",    expect_lowfare: true,  expected_currency: VND, enabled: true, alert: true}
   - {code: KR, name: "Hàn Quốc",     nord_country: "South Korea",    path: "/ko",    expect_lowfare: false, expected_currency: "",  enabled: true, alert: true}
-  - {code: TH, name: "Thái Lan",     nord_country: "Thailand",       path: "/th",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
+  - {code: TH, name: "Thái Lan",     nord_country: "Thailand",       path: "/th",    expect_lowfare: true,  expected_currency: "",  enabled: false}  # 21/12: Thái Lan dùng website riêng https://th.vietjetair.com/, tạm ẩn
   - {code: JP, name: "Nhật Bản",     nord_country: "Japan",          path: "/ja",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
   - {code: IN, name: "Ấn Độ",        nord_country: "India",          path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: false}
   - {code: AU, name: "Úc",           nord_country: "Australia",      path: "/en",    expect_lowfare: true,  expected_currency: "",  enabled: true, alert: true}
