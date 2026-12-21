@@ -89,10 +89,10 @@ async function startCheck(env, repo, chatId, code, by) {
   });
   if (r.status === 204) {
     const what = code === "ALL" ? "<b>tất cả thị trường</b> (khoảng 10–15 phút)" : `<b>${code}</b> (khoảng 3–5 phút)`;
-    return send(env, chatId, `⏳ Đã bắt đầu kiểm tra ${what}. ${esc(by)} sẽ nhận báo cáo kèm ảnh tại đây.\nTheo dõi: https://github.com/${repo}/actions`);
+    return send(env, chatId, `⏳ Đã bắt đầu kiểm tra ${what}. Báo cáo kèm ảnh sẽ gửi tại đây.`);
   }
-  const body = (await r.text()).slice(0, 200);
-  return send(env, chatId, `❌ Không gọi được GitHub Actions (HTTP ${r.status}). Kiểm tra GITHUB_TOKEN trong Worker.\n<code>${esc(body)}</code>`);
+  console.log("Dispatch lỗi", r.status, (await r.text()).slice(0, 300)); // chỉ hiện trong log Cloudflare
+  return send(env, chatId, `❌ Chưa bắt đầu kiểm tra được (mã lỗi ${r.status}). Vui lòng báo quản trị viên.`);
 }
 
 // Đọc danh sách thị trường từ markets.yml trong repo (public), để menu luôn khớp cấu hình.

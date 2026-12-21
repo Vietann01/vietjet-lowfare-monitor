@@ -521,7 +521,7 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int = 2, remind
     all_vpn_bad = bool(results) and all(any(i["kind"] == "vpn" for i in r["issues"]) for r in results)
     if all_vpn_bad and not state.get("all_vpn_down"):
         send(f"⚠️ <b>Lỗi VPN toàn bộ</b>: cả {len(results)} thị trường đều không kết nối được NordVPN. "
-             f"Bot chưa kiểm tra được website lượt này. Xem log job GitHub Actions (nhóm \"log gluetun\").")
+             f"Bot chưa kiểm tra được website lượt này. Quản trị viên kiểm tra log hệ thống.")
         state["all_vpn_down"] = True
         sent.append("vpn:all")
     elif results and not all_vpn_bad and state.get("all_vpn_down"):
