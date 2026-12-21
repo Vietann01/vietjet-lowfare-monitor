@@ -85,13 +85,84 @@ def exit_country(context) -> list[str]:
     return found
 
 
+COOKIE_WORDS = re.compile(r"(accept all|allow all|accept|agree|chấp nhận|đồng ý|すべて.*許可|許可|同意|모두 허용|수락|동의|ยอมรับ|接受|全部允許|允许|принять|souhlas|přijmout)", re.I)
+
+
+def dismiss_cookies(page) -> None:
+    """Đóng banner cookie để không che ảnh bằng chứng: bấm nút "chấp nhận", nếu không được thì ẩn banner."""
+    try:
+        btns = page.locator("button, a[role=button], [role=button]")
+        best = None
+        for i in range(min(btns.count(), 200)):
+            b = btns.nth(i)
+            try:
+                if not b.is_visible():
+                    continue
+                t = (b.inner_text(timeout=500) or "").strip()
+            except Exception:
+                continue
+            if t and len(t) < 40 and COOKIE_WORDS.search(t):
+                # Ưu tiên nút "chấp nhận tất cả".
+                if best is None or re.search(r"(all|tất cả|すべて|모두|全部)", t, re.I):
+                    best = b
+        if best is not None:
+            best.click(timeout=3000)
+            page.wait_for_timeout(500)
+    except Exception:
+        pass
+    # Dự phòng: ẩn các khung cố định có chữ "cookie" (mọi ngôn ngữ phổ biến).
+    page.evaluate(r"""() => {
+        const re = /(cookie|クッキー|쿠키|คุกกี้|cookies|файлы cookie)/i;
+        for (const el of document.querySelectorAll('body *')) {
+            const st = getComputedStyle(el);
+            if ((st.position === 'fixed' || st.position === 'sticky') && re.test(el.innerText || '') && el.offsetHeight < innerHeight * 0.8)
+                el.style.setProperty('display', 'none', 'important');
+        }
+    }""")
+
+
+def scroll_page(page) -> None:
+    """Cuộn dần xuống cuối trang rồi lên lại, để các phần tải lười (lazy) như block deal kịp hiện."""
+    page.evaluate("""async () => {
+        const step = innerHeight * 0.8;
+        for (let y = 0; y < document.body.scrollHeight; y += step) { scrollTo(0, y); await new Promise(r => setTimeout(r, 250)); }
+        scrollTo(0, 0);
+    }""")
+
+
+def block_screenshot(page, path: str) -> bool:
+    """Chụp đúng vùng block deal (khung chứa mọi thẻ deal + tiêu đề). Trả về False nếu không thấy block."""
+    found = page.evaluate("""sel => {
+        const cards = [...document.querySelectorAll(sel)].filter(a => a.offsetWidth || a.offsetHeight);
+        if (!cards.length) return false;
+        let el = cards[0];
+        while (el.parentElement && !cards.every(c => el.contains(c))) el = el.parentElement;
+        // Leo thêm vài cấp để lấy cả tiêu đề block ("Ưu đãi tốt nhất hôm nay"...).
+        for (let i = 0; i < 4 && el.parentElement && el.parentElement !== document.body; i++) {
+            if (el.querySelector('h1,h2,h3,h4')) break;
+            if (el.parentElement.offsetHeight > innerHeight * 1.5) break;
+            el = el.parentElement;
+        }
+        document.querySelectorAll('[data-lf-block]').forEach(e => e.removeAttribute('data-lf-block'));
+        el.setAttribute('data-lf-block', '1');
+        return true;
+    }""", CARD_SELECTOR)
+    if not found:
+        return False
+    loc = page.locator("[data-lf-block]")
+    loc.scroll_into_view_if_needed(timeout=5000)
+    page.wait_for_timeout(800)
+    loc.screenshot(path=path, timeout=15000, quality=80)
+    return True
+
+
 def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = True) -> dict:
     from playwright.sync_api import sync_playwright, TimeoutError as PwTimeout
 
     code = market["code"]
     url = SITE + market.get("path", "/")
     out_dir.mkdir(parents=True, exist_ok=True)
-    shot = out_dir / f"{code}.png"
+    shot = out_dir / f"{code}.jpg"
     result = {
         "market": code,
         "name": market.get("name", code),
@@ -163,7 +234,10 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
             if result["http_status"] and result["http_status"] >= 400:
                 issue("page_down", "critical", f"Trang trả mã HTTP {result['http_status']}.")
 
-            # 2) Chờ block deal.
+            # 2) Đóng banner cookie, cuộn trang cho block tải lười kịp hiện, rồi chờ block deal.
+            page.wait_for_timeout(1500)
+            dismiss_cookies(page)
+            scroll_page(page)
             found = True
             try:
                 page.wait_for_selector(CARD_SELECTOR, timeout=20000)
@@ -231,8 +305,15 @@ def run_check(market: dict, proxy: str | None, out_dir: Path, headless: bool = T
                 if visible:
                     issue("shown_restricted", "critical", f"Block lowfare ĐANG HIỆN {len(visible)} deal ở thị trường không được phép hiển thị.")
 
-            if result["issues"]:
-                page.screenshot(path=str(shot), full_page=False)
+            if result["issues"] or os.environ.get("ALWAYS_SCREENSHOT"):
+                # Ảnh bằng chứng: chụp đúng block deal; không có block thì chụp toàn trang.
+                dismiss_cookies(page)
+                try:
+                    ok = block_screenshot(page, str(shot))
+                except Exception:
+                    ok = False
+                if not ok:
+                    page.screenshot(path=str(shot), full_page=True, quality=70)
                 result["screenshot"] = str(shot)
         finally:
             context.close()
@@ -262,6 +343,9 @@ def send(text: str, photo: str | None = None):
     if photo and Path(photo).exists() and len(text) <= 1000:
         with open(photo, "rb") as f:
             if telegram("sendPhoto", {"caption": text}, {"photo": f}):
+                return
+        with open(photo, "rb") as f:  # ảnh quá dài/lớn cho sendPhoto: gửi dạng file
+            if telegram("sendDocument", {"caption": text}, {"document": f}):
                 return
     telegram("sendMessage", {"text": text, "disable_web_page_preview": "true"})
 
