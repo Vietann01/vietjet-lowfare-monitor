@@ -81,8 +81,8 @@ fi
 echo "Thị trường: ${#ROWS[@]}"
 
 VPN_PROTOCOL="${VPN_PROTOCOL:-tcp}"   # tcp (ổn định hơn trên GitHub) hoặc udp
-VPN_TRY_SECONDS="${VPN_TRY_SECONDS:-25}" # mỗi lần thử 1 server; quá hạn thì đổi server khác (server tốt lên trong ~1-5s)
-VPN_TRIES="${VPN_TRIES:-6}"              # số server thử tối đa cho mỗi nước
+VPN_TRY_SECONDS="${VPN_TRY_SECONDS:-40}" # mỗi lần thử 1 server; quá hạn thì đổi server khác (benchtest: 25s làm tỉ lệ nối giảm)
+VPN_TRIES="${VPN_TRIES:-5}"              # số server thử tối đa cho mỗi nước
 echo "VPN: NordVPN $([[ $VPN_TYPE == wireguard ]] && echo WireGuard/NordLynx || echo OpenVPN/$VPN_PROTOCOL), thử tối đa $VPN_TRIES server x ${VPN_TRY_SECONDS}s mỗi nước"
 
 start_vpn() { # $1=code $2=country $3=port
