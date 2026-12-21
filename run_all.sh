@@ -68,7 +68,7 @@ else
   rm -rf "$GLUETUN_DATA"; GLUETUN_DATA=""
 fi
 
-BATCH="${BATCH:-6}"
+BATCH="${BATCH:-4}"   # số nước (= số phiên NordVPN) chạy cùng lúc
 RESULTS=results
 rm -rf "$RESULTS" && mkdir -p "$RESULTS"
 
@@ -81,8 +81,11 @@ fi
 echo "Thị trường: ${#ROWS[@]}"
 
 VPN_PROTOCOL="${VPN_PROTOCOL:-tcp}"   # tcp (ổn định hơn trên GitHub) hoặc udp
-VPN_TRY_SECONDS="${VPN_TRY_SECONDS:-40}" # mỗi lần thử 1 server; quá hạn thì đổi server khác (benchtest: 25s làm tỉ lệ nối giảm)
-VPN_TRIES="${VPN_TRIES:-5}"              # số server thử tối đa cho mỗi nước
+# NordVPN giới hạn 10 thiết bị; phiên WireGuard cũ còn được tính vài phút sau khi tắt container.
+# Đổi server liên tục tạo thêm phiên mới, càng làm vượt giới hạn (benchtest 21/12: CZ chạy riêng nối ngay,
+# chạy chồng với lượt khác thì hỏng cả 5 server). Nên: ít server, chờ lâu hơn mỗi server.
+VPN_TRY_SECONDS="${VPN_TRY_SECONDS:-90}" # mỗi lần thử 1 server; quá hạn thì đổi server khác
+VPN_TRIES="${VPN_TRIES:-2}"              # số server thử tối đa cho mỗi nước
 echo "VPN: NordVPN $([[ $VPN_TYPE == wireguard ]] && echo WireGuard/NordLynx || echo OpenVPN/$VPN_PROTOCOL), thử tối đa $VPN_TRIES server x ${VPN_TRY_SECONDS}s mỗi nước"
 
 start_vpn() { # $1=code $2=country $3=port

@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       batch:
-        description: "Số nước chạy song song mỗi nhóm (mặc định 6)"
+        description: "Số nước chạy song song mỗi nhóm (mặc định 4; NordVPN giới hạn 10 thiết bị)"
         required: false
       telegram_test:
         description: "Chỉ gửi tin nhắn thử Telegram, không kiểm tra website"
@@ -117,7 +117,7 @@ jobs:
           VPN_TYPE: ${{ github.event.inputs.vpn_type || 'auto' }}
           VPN_PROTOCOL: ${{ github.event.inputs.vpn_protocol || 'tcp' }}
           BENCHTEST: ${{ github.event.inputs.benchtest == 'true' && '1' || '' }}
-          BATCH: ${{ github.event.inputs.batch || '6' }}
+          BATCH: ${{ github.event.inputs.batch || '4' }}
         run: bash run_all.sh
 
       - name: Lưu trạng thái
