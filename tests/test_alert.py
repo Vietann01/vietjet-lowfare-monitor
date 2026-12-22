@@ -68,9 +68,10 @@ def test_incident_lifecycle():
     assert s.run(result("VN", missing, []), result("JP")) == ["incident:VN"]  # lượt 2: báo
     for _ in range(5):                                                    # 20' x 5 = 100' < 2h: không gửi lại
         assert s.run(result("VN", missing, []), result("JP")) == []
-    assert s.run(result("VN", missing, []), result("JP")) == ["incident:VN"]  # đủ 2h: nhắc lại
-    assert any("VẪN CHƯA KHẮC PHỤC" in m for m in SENT)
-    assert s.run(result("VN"), result("JP")) == ["recovered:VN"]
+    assert s.run(result("VN", missing, []), result("JP")) == ["remind:VN"]  # đủ 2h: nhắc lại
+    assert any("CHƯA KHẮC PHỤC" in m for m in SENT)
+    assert s.run(result("VN"), result("JP")) == []                 # 1 lượt ổn: chưa báo hồi phục (chống nháy)
+    assert s.run(result("VN"), result("JP")) == ["recovered:VN"]   # 2 lượt ổn liền: báo hồi phục
     assert s.run(result("VN"), result("JP")) == []
 
 
@@ -80,8 +81,30 @@ def test_confirm_one_run_hourly():
     missing = [("block_missing", "critical")]
     assert s.run(result("VN", missing, []), minutes=60, confirm=1) == ["incident:VN"]   # báo ngay lượt đầu
     assert s.run(result("VN", missing, []), minutes=58, confirm=1) == []                # 1 giờ: chưa nhắc
-    assert s.run(result("VN", missing, []), minutes=60, confirm=1) == ["incident:VN"]   # ~2 giờ (118'): nhắc lại
+    assert s.run(result("VN", missing, []), minutes=60, confirm=1) == ["remind:VN"]   # ~2 giờ (118'): nhắc lại
+    assert s.run(result("VN"), minutes=60, confirm=1) == []
     assert s.run(result("VN"), minutes=60, confirm=1) == ["recovered:VN"]
+
+
+def test_flapping_market_one_incident():
+    # CZ lúc lỗi lúc không: chỉ 1 tin sự cố, không báo hồi phục/sự cố liên tục.
+    s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
+    s.run(result("CZ"), minutes=60, confirm=1)
+    bad = result("CZ", [("block_missing", "critical")], [])
+    out = []
+    for r in [bad, result("CZ"), bad, result("CZ"), bad]:
+        out += s.run(r, minutes=60, confirm=1)
+    assert out.count("incident:CZ") == 1 and "recovered:CZ" not in out, out
+
+
+def test_grouped_messages():
+    # 3 nước lỗi cùng lượt: 1 tin sự cố gộp (không phải 3 tin), có nhãn CẢNH BÁO TỰ ĐỘNG.
+    s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
+    s.run(result("VN"), result("JP"), result("AU"))
+    bad = [("block_missing", "critical")]
+    s.run(result("VN", bad, []), result("JP", bad, []), result("AU", bad, []), confirm=1)
+    texts = [m for m in SENT if m.startswith("sendMessage")]
+    assert len(texts) == 1 and "CẢNH BÁO TỰ ĐỘNG – SỰ CỐ MỚI" in texts[0], SENT
 
 
 def test_flap_no_alert():
@@ -115,18 +138,32 @@ def test_bot_error_not_incident():
     assert s.run(err) == []
 
 
+def observe(code):
+    orig = monitor.load_config
+    def patched(path=None):
+        cfg = orig(path)
+        cfg["markets"].setdefault(code, {})["alert"] = False
+        return cfg
+    monitor.load_config = patched
+    return orig
+
+
 def test_observe_market_never_alerts():
+    orig = observe("JP")
     s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
     s.run(result("JP"))  # JP đang để alert: false trong markets.yml
     for _ in range(8):
         assert s.run(result("JP", [("block_few", "high")])) == []
+    monitor.load_config = orig
 
 
 def test_observe_market_vpn_quiet():
+    orig = observe("MY")
     s = Sim(dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC))
     s.run(result("VN"), result("MY"))
     for _ in range(5):  # MY chỉ theo dõi: mất VPN nhiều lượt cũng không nhắn
         assert s.run(result("VN"), result("MY", [("vpn", "low")], [])) == []
+    monitor.load_config = orig
 
 
 def test_daily_report_once_and_late():

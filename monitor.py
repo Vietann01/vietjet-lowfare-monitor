@@ -495,7 +495,7 @@ def run_report(results_dir: Path, requested_by: str = "") -> None:
     groups = {"ok": [], "bad": [], "vpn": []}
     for r in results:
         groups[market_status(r)[0]].append(r)
-    lines = [f"📋 <b>Báo cáo kiểm tra lúc {now.strftime('%H:%M %d/%m')}</b> (giờ VN)"
+    lines = [f"📋 <b>Báo cáo kiểm tra lúc {now.strftime('%H:%M %d/%m')}</b> (giờ VN) – báo cáo theo yêu cầu, không phải cảnh báo tự động"
              + (f" – theo yêu cầu của {esc(requested_by)}" if requested_by else ""),
              f"{len(results)} thị trường: ✅ {len(groups['ok'])} OK · 🔴 {len(groups['bad'])} sự cố · ⚠️ {len(groups['vpn'])} lỗi VPN"]
     if groups["bad"]:
@@ -522,6 +522,69 @@ def run_report(results_dir: Path, requested_by: str = "") -> None:
     send_album(report_album(results))
 
 
+# ---------------------------------------------------------------- cảnh báo tự động (gộp theo lượt)
+ALERT_TAG = "CẢNH BÁO TỰ ĐỘNG"
+BAR = "━━━━━━━━━━━━━━━━"
+
+
+def send_lines(lines: list[str]) -> None:
+    """Gửi nhiều dòng, tự tách tin dưới giới hạn 4096 ký tự của Telegram."""
+    msg = ""
+    for ln in lines:
+        if msg and len(msg) + len(ln) > 3800:
+            telegram("sendMessage", {"text": msg, "disable_web_page_preview": "true"}); msg = ""
+        msg += ln + "\n"
+    if msg.strip():
+        telegram("sendMessage", {"text": msg, "disable_web_page_preview": "true"})
+
+
+def fmt_minutes(mins: int) -> str:
+    return f"{mins // 60} giờ {mins % 60} phút" if mins >= 60 else f"{mins} phút"
+
+
+def incident_block(res: dict, serious: list[dict], since: str, now: dt.datetime) -> list[str]:
+    worst = min(serious, key=lambda i: SEVERITY_ORDER[i["severity"]])["severity"]
+    mins = max(0, int((now - dt.datetime.fromisoformat(since)).total_seconds() // 60))
+    n = len([c for c in res.get("cards", []) if c.get("visible")])
+    out = [f"🔴 <b>{esc(res['name'])} ({res['market']})</b> · mức {SEVERITY_VI[worst]}",
+           f"   Từ {vn_time(since)}" + (f" (đã {fmt_minutes(mins)})" if mins else "") + f" · {esc(res['url'])}"]
+    out += [f"   • {esc(i['detail'])}" for i in serious[:6]]
+    routes = routes_lines(res, limit=6)
+    out += [f"   Đang hiện {n} chặng:"] + [f"   {esc(x)}" for x in routes] if routes else ["   Không có chặng nào hiển thị."]
+    return out
+
+
+def send_alerts(now: dt.datetime, new_inc, reminders, recovered, minors, vpn_lost) -> None:
+    """Mỗi loại 1 tin (kèm 1 album ảnh), mở đầu bằng nhãn CẢNH BÁO TỰ ĐỘNG để phân biệt với báo cáo theo yêu cầu."""
+    when = now.astimezone(dt.timezone(dt.timedelta(hours=7))).strftime("%H:%M %d/%m")
+    for items, icon, title, cap_icon in ((new_inc, "🚨🚨🚨", "SỰ CỐ MỚI", "🚨"),
+                                         (reminders, "⏰⏰⏰", "CHƯA KHẮC PHỤC", "⏰")):
+        if not items:
+            continue
+        lines = [f"{icon} <b>{ALERT_TAG} – {title}</b> {icon}",
+                 f"🕐 {when} (giờ VN) · {len(items)} thị trường: " + ", ".join(r["market"] for r, _, _ in items), BAR]
+        for res, serious, since in items:
+            lines += incident_block(res, serious, since, now) + [""]
+        lines += [BAR, "👉 Đề nghị báo các bên liên quan xử lý. Ảnh bằng chứng ở album ngay dưới."]
+        send_lines(lines)
+        send_album([(r["screenshot"], f"{cap_icon} {title} – {r['name']} ({r['market']}): "
+                     + " ".join(i["detail"] for i in serious[:2]))
+                    for r, serious, _ in items if r.get("screenshot") and Path(r["screenshot"]).exists()])
+    if recovered:
+        lines = [f"✅ <b>{ALERT_TAG} – ĐÃ HỒI PHỤC</b>", f"🕐 {when} (giờ VN)", BAR]
+        lines += [f"✅ <b>{esc(r['name'])} ({r['market']})</b>: hiển thị bình thường trở lại, sự cố kéo dài khoảng {fmt_minutes(m)}."
+                  for r, m in recovered]
+        send_lines(lines)
+    if minors:
+        lines = [f"ℹ️ <b>{ALERT_TAG} – LƯU Ý NHẸ</b> (không cần xử lý gấp)", f"🕐 {when} (giờ VN)"]
+        lines += [f"• {esc(r['name'])} ({r['market']}): {esc(i['detail'])}" for r, i in minors]
+        send_lines(lines)
+    if vpn_lost:
+        send_lines([f"⚠️ <b>{ALERT_TAG} – BOT CHƯA KIỂM TRA ĐƯỢC</b>",
+                    "3 lượt liền không kết nối được VPN đúng nước (lỗi phía bot, không phải lỗi website): "
+                    + ", ".join(f"{esc(r['name'])} ({r['market']})" for r in vpn_lost)])
+
+
 def run_alert(results_dir: Path, state_path: Path, confirm_runs: int | None = None, remind_minutes: int = 120,
               daily_hour_vn: int = 8, now: dt.datetime | None = None) -> dict:
     cfg = load_config()
@@ -530,6 +593,10 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int | None = No
     state = json.loads(state_path.read_text()) if state_path.exists() else {"markets": {}, "last_daily": None}
     now = now or dt.datetime.now(dt.timezone.utc)
     sent = []
+
+    recover_runs = int(cfg["defaults"].get("recover_runs", 2))
+    # Gom theo loại để mỗi lượt chỉ gửi 1 tin cho mỗi loại (sự cố mới / chưa khắc phục / hồi phục...).
+    new_inc, reminders, recovered, minors, vpn_lost = [], [], [], [], []
 
     for f in sorted(results_dir.glob("*.json")):
         res = json.loads(f.read_text())
@@ -542,8 +609,7 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int | None = No
             st["last_check"] = res["checked_at"]
             # Chỉ báo với thị trường đang bật cảnh báo; nước "chỉ theo dõi" chỉ hiện trong báo cáo sáng.
             if st["vpn_fail_streak"] == 3 and cfg["markets"].get(code, {}).get("alert", True):
-                send(f"⚠️ <b>Lỗi VPN</b> – {esc(res['name'])}: 3 lượt liền chưa kiểm tra được website (lỗi kết nối NordVPN đúng nước hoặc lỗi bot). "
-                     f"Bot tạm không kiểm tra được thị trường này.")
+                vpn_lost.append(res)
                 sent.append(f"vpn:{code}")
             continue
         st["vpn_fail_streak"] = 0
@@ -572,38 +638,37 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int | None = No
         minor = [i for i in issues if i["severity"] == "low"]
         for i in minor:  # cảnh báo nhẹ: gửi 1 lần, không cần xác nhận
             if i["kind"] not in st.get("minor_sent", []):
-                send(f"ℹ️ {esc(res['name'])} ({code}): {esc(i['detail'])}")
+                minors.append((res, i))
                 st.setdefault("minor_sent", []).append(i["kind"])
         if not minor:
             st["minor_sent"] = []
 
         if serious:
             st["fail_streak"] += 1
+            st["ok_streak"] = 0
             st["kinds"] = sorted({i["kind"] for i in serious})
             st["since"] = st["since"] or res["checked_at"]
-            worst = min(serious, key=lambda i: SEVERITY_ORDER[i["severity"]])["severity"]
             last = dt.datetime.fromisoformat(st["last_alert"]) if st["last_alert"] else None
             due_first = not st["alerting"] and st["fail_streak"] >= confirm_runs
             # Trừ 10 phút dung sai: lịch theo giờ có thể đến sớm vài phút, tránh nhắc trễ thêm 1 giờ.
             due_remind = st["alerting"] and last and (now - last).total_seconds() >= (remind_minutes - 10) * 60
             if due_first or due_remind:
-                head = "🔴 <b>SỰ CỐ</b>" if due_first else "🔁 <b>VẪN CHƯA KHẮC PHỤC</b>"
-                lines = [f"{head} [{SEVERITY_VI[worst]}] – {esc(res['name'])} ({code})",
-                         f"Trang: {esc(res['url'])}",
-                         f"Từ: {vn_time(st['since'])} (giờ VN)"]
-                lines += [f"• {esc(i['detail'])}" for i in serious[:8]]
-                routes = routes_lines(res)
-                lines += ["", f"<b>Chặng đang hiển thị ({len([c for c in res.get('cards', []) if c.get('visible')])}):</b>"] + [esc(x) for x in routes] if routes else ["", "Không có chặng nào hiển thị."]
-                send("\n".join(lines), res.get("screenshot"))
+                (new_inc if due_first else reminders).append((res, serious, st["since"]))
                 st["alerting"] = True
                 st["last_alert"] = now.isoformat(timespec="seconds")
-                sent.append(f"incident:{code}")
+                sent.append(f"{'incident' if due_first else 'remind'}:{code}")
         else:
             if st["alerting"]:
+                # Chống "nháy": phải ổn định đủ recover_runs lượt liền mới báo hồi phục.
+                st["ok_streak"] = st.get("ok_streak", 0) + 1
+                if st["ok_streak"] < recover_runs:
+                    continue
                 mins = max(0, int((now - dt.datetime.fromisoformat(st["since"])).total_seconds() // 60))
-                send(f"✅ <b>ĐÃ HỒI PHỤC</b> – {esc(res['name'])} ({code}). Sự cố kéo dài khoảng {mins} phút.")
+                recovered.append((res, mins))
                 sent.append(f"recovered:{code}")
-            st.update({"fail_streak": 0, "alerting": False, "since": None, "kinds": [], "last_alert": None})
+            st.update({"fail_streak": 0, "alerting": False, "since": None, "kinds": [], "last_alert": None, "ok_streak": 0})
+
+    send_alerts(now, new_inc, reminders, recovered, minors, vpn_lost)
 
     # Mọi thị trường đều mất VPN trong lượt này: báo ngay 1 lần (không chờ 3 lượt), báo lại khi có lại.
     results = [json.loads(f.read_text()) for f in sorted(results_dir.glob("*.json"))]
