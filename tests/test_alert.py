@@ -6,6 +6,7 @@ nhắc lại sau 2 giờ, báo hồi phục, lỗi VPN, báo cáo sáng.
 """
 import datetime as dt
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -176,6 +177,25 @@ def test_daily_report_once_and_late():
     assert s.run(result("VN")) == []
     s.now = dt.datetime(2026, 12, 22, 1, 0, tzinfo=UTC)   # 08:00 hôm sau
     assert s.run(result("VN")) == ["daily"]
+
+
+def test_daily_report_timeline():
+    # Bắt đầu ghi log 10:00 22/12 (03:00 UTC), báo cáo lúc 08:00 23/12.
+    s = Sim(dt.datetime(2026, 12, 22, 3, 0, tzinfo=UTC))
+    s.state.write_text(json.dumps({"markets": {}, "last_daily": "2026-12-22"}))
+    miss, few = [("block_missing", "critical")], [("block_few", "high")]
+    for h in range(22):  # 10:00 22/12 -> 07:00 23/12
+        cz = result("CZ", miss, []) if h in (4, 5, 6, 11, 12) else result("CZ")
+        s.run(result("VN"), result("ID", miss, []), cz, result("MM", [("vpn", "low")], []),
+              result("JP", few, [card("KIX", "HAN", 15946, "JPY")]), minutes=60, confirm=1)
+    s.now = dt.datetime(2026, 12, 23, 1, 0, tzinfo=UTC)
+    s.run(result("VN"), result("ID", miss, []), result("CZ"), result("MM", [("vpn", "low")], []),
+          result("JP", few, [card("KIX", "HAN", 15946, "JPY")]), confirm=1)
+    report = next(m for m in SENT if "BÁO CÁO TỔNG HỢP" in m)
+    print(re.sub(r"</?b>", "", report))
+    assert "bắt đầu có log" in report and "Séc (CZ)" in report and "2 lần" in report
+    assert "Indonesia (ID) – Mất block" in report and "Chỉ có 1 deal" in report
+    assert "Myanmar (MM) – 23/23" in report
 
 
 def test_minor_once():

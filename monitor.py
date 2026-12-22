@@ -585,6 +585,156 @@ def send_alerts(now: dt.datetime, new_inc, reminders, recovered, minors, vpn_los
                     + ", ".join(f"{esc(r['name'])} ({r['market']})" for r in vpn_lost)])
 
 
+# ---------------------------------------------------------------- log trạng thái + báo cáo 8h sáng
+VN_TZ = dt.timezone(dt.timedelta(hours=7))
+HISTORY_HOURS = 26
+KIND_VI = {"block_missing": "Mất block", "page_down": "Trang không tải được", "shown_restricted": "Block hiện ở nước bị cấm",
+           "api_error": "API Leadr lỗi", "price_invalid": "Giá không hợp lệ", "currency_wrong": "Sai tiền tệ",
+           "currency_mismatch": "Sai tiền tệ", "geo_mismatch": "Website nhận sai thị trường"}
+
+
+def record_history(state: dict, results_dir: Path, now: dt.datetime) -> None:
+    """Mỗi lượt ghi trạng thái từng nước: ok / bad (kèm loại lỗi, số deal) / na (chưa kiểm tra được)."""
+    cfg = load_config()
+    entry = {"t": now.isoformat(timespec="seconds"), "m": {}}
+    for f in sorted(results_dir.glob("*.json")):
+        r = json.loads(f.read_text())
+        if any(i["kind"] in NOT_CHECKED for i in r["issues"]):
+            entry["m"][r["market"]] = {"s": "na"}
+            continue
+        serious = [i for i in site_issues(r) if SEVERITY_ORDER[i["severity"]] <= SEVERITY_ORDER["medium"]]
+        if serious:
+            entry["m"][r["market"]] = {"s": "bad", "k": sorted({i["kind"] for i in serious}),
+                                       "n": len([c for c in r.get("cards", []) if c.get("visible")]),
+                                       "min": cfg["markets"].get(r["market"], {}).get("min_cards", 3)}
+        else:
+            entry["m"][r["market"]] = {"s": "ok"}
+    hist = state.setdefault("history", [])
+    hist.append(entry)
+    cut = now - dt.timedelta(hours=HISTORY_HOURS)
+    state["history"] = [h for h in hist if dt.datetime.fromisoformat(h["t"]) >= cut]
+
+
+def issue_label(e: dict) -> str:
+    if "block_few" in e.get("k", []) and "block_missing" not in e.get("k", []):
+        return f"Chỉ có {e.get('n', '?')} deal"
+    return ", ".join(dict.fromkeys(KIND_VI.get(k, k) for k in e.get("k", []))) or "Lỗi"
+
+
+def fmt_span(a: dt.datetime, b: dt.datetime | None, now: dt.datetime) -> str:
+    a, end = a.astimezone(VN_TZ), (b or now).astimezone(VN_TZ)
+    mins = max(0, int((end - a).total_seconds() // 60))
+    dur = fmt_minutes(mins).replace(" 0 phút", "")
+    if b is None:
+        return f"{a:%H:%M %d/%m} → hiện tại · {dur}"
+    if a.date() == end.date():
+        return f"{a:%H:%M} → {end:%H:%M %d/%m} · {dur}"
+    return f"{a:%H:%M %d/%m} → {end:%H:%M %d/%m} · {dur}"
+
+
+def market_timeline(hist: list[dict], code: str):
+    """Trả về (các khoảng lỗi [(bắt đầu, kết thúc|None, nhãn)], số lượt ok, số lượt na, trạng thái cuối đã biết).
+    Lượt "na" (lỗi VPN) không tính là ổn và không cắt khoảng lỗi: chỉ lượt "ok" mới kết thúc khoảng lỗi."""
+    spans, cur, ok, na, last = [], None, 0, 0, None
+    for h in hist:
+        e = h["m"].get(code)
+        if not e:
+            continue
+        t = dt.datetime.fromisoformat(h["t"])
+        if e["s"] == "na":
+            na += 1
+            continue
+        last = e["s"]
+        if e["s"] == "bad":
+            if cur is None:
+                cur = [t, None, issue_label(e)]
+            else:
+                cur[2] = issue_label(e)
+        else:
+            ok += 1
+            if cur is not None:
+                cur[1] = t
+                spans.append(tuple(cur)); cur = None
+    if cur is not None:
+        spans.append(tuple(cur))
+    return spans, ok, na, last
+
+
+def daily_report_lines(state: dict, cfg: dict, now: dt.datetime) -> list[str]:
+    vn_now = now.astimezone(VN_TZ)
+    start = vn_now.replace(hour=8, minute=0, second=0, microsecond=0)
+    if start > vn_now:
+        start -= dt.timedelta(days=1)
+    if (vn_now - start) < dt.timedelta(hours=12):  # báo cáo sáng: khoảng 08:00 hôm trước -> 08:00 hôm nay
+        start -= dt.timedelta(days=1)
+    hist = [h for h in state.get("history", []) if dt.datetime.fromisoformat(h["t"]) >= start]
+    first = dt.datetime.fromisoformat(hist[0]["t"]).astimezone(VN_TZ) if hist else vn_now
+    from_txt = f"{start:%H:%M %d/%m}"
+    if first - start > dt.timedelta(minutes=70):  # chưa đủ log (ngày đầu triển khai, hoặc bot ngừng chạy)
+        from_txt = f"{first:%H:%M %d/%m} (bắt đầu có log)"
+    enabled = [c for c, m in cfg["markets"].items() if m.get("enabled", True) and m.get("nord_country")]
+    names = {c: cfg["markets"][c].get("name", c) for c in enabled}
+    red, yellow, green, grey = [], [], [], []
+    for code in enabled:
+        spans, ok, na, last = market_timeline(hist, code)
+        if last is None:
+            grey.append((code, na))
+        elif last == "bad":
+            red.append((code, spans, na))
+        elif spans:
+            yellow.append((code, spans, na))
+        else:
+            green.append((code, na))
+    total = len(hist)
+    lines = [f"📋 <b>BÁO CÁO TỔNG HỢP 8H SÁNG – {vn_now:%d/%m}</b>",
+             f"🕐 Từ {from_txt} đến {vn_now:%H:%M %d/%m} (giờ VN)", BAR,
+             f"Theo dõi {len(enabled)} thị trường · {total} lượt kiểm tra",
+             f"🔴 Đang lỗi: {len(red)}    🟡 Đã hồi phục: {len(yellow)}",
+             f"🟢 Ổn định: {len(green)}    ⚪ Chưa kiểm tra được: {len(grey)}"]
+    k = 0
+    if red:
+        lines += ["", "🔴 <b>ĐANG LỖI – CẦN XỬ LÝ</b>"]
+        for code, spans, na in red:
+            k += 1
+            lines.append(f"{k}. {esc(names[code])} ({code}) – {esc(spans[-1][2])}")
+            if len(spans) > 1:
+                lines.append(f"   Đã lỗi {len(spans)} lần trong kỳ:")
+            lines += [f"   {fmt_span(a, b, now)}" for a, b, _ in spans]
+            if na:
+                lines.append(f"   ({na} lượt chưa kiểm tra được do lỗi VPN)")
+    if yellow:
+        lines += ["", "🟡 <b>ĐÃ HỒI PHỤC TRONG KỲ</b>"]
+        for code, spans, na in yellow:
+            k += 1
+            tot = sum(int(((b or now) - a).total_seconds() // 60) for a, b, _ in spans)
+            head = f"{k}. {esc(names[code])} ({code}) – {esc(spans[-1][2])}"
+            if len(spans) > 1:
+                head += f" · {len(spans)} lần, tổng {fmt_minutes(tot).replace(' 0 phút', '')}"
+            lines.append(head)
+            lines += [f"   {fmt_span(a, b, now)}" for a, b, _ in spans]
+    if green:
+        lines += ["", "🟢 <b>ỔN ĐỊNH</b>", ", ".join(c for c, _ in green)]
+        partial = [f"{c} ({na}/{total})" for c, na in green if na]
+        if partial:
+            lines.append("Có lượt chưa kiểm tra được (lỗi VPN): " + ", ".join(partial))
+    if grey:
+        lines += ["", "⚪ <b>CHƯA KIỂM TRA ĐƯỢC</b> (lỗi VPN)"]
+        lines += [f"{esc(names[c])} ({c}) – " + (f"{na}/{total} lượt" if na else "chưa có dữ liệu") for c, na in grey]
+    lines += [BAR, "👉 Đề nghị các bên liên quan ưu tiên xử lý nhóm 🔴.",
+              "⏱ Bot kiểm tra mỗi 60 phút, giờ bắt đầu/kết thúc có thể lệch tới khoảng 1 tiếng."]
+    if red:
+        lines.append("📷 Ảnh các nước đang lỗi ở album ngay dưới.")
+    return lines, [c for c, _, _ in red]
+
+
+def send_daily(state: dict, cfg: dict, results: list[dict], now: dt.datetime) -> None:
+    lines, red = daily_report_lines(state, cfg, now)
+    send_lines(lines)
+    by = {r["market"]: r for r in results}
+    send_album([(by[c]["screenshot"], f"🔴 {by[c]['name']} ({c}): " + " ".join(i["detail"] for i in site_issues(by[c])[:2]))
+                for c in red if c in by and by[c].get("screenshot") and Path(by[c]["screenshot"]).exists()])
+
+
 def run_alert(results_dir: Path, state_path: Path, confirm_runs: int | None = None, remind_minutes: int = 120,
               daily_hour_vn: int = 8, now: dt.datetime | None = None) -> dict:
     cfg = load_config()
@@ -669,6 +819,7 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int | None = No
             st.update({"fail_streak": 0, "alerting": False, "since": None, "kinds": [], "last_alert": None, "ok_streak": 0})
 
     send_alerts(now, new_inc, reminders, recovered, minors, vpn_lost)
+    record_history(state, results_dir, now)
 
     # Mọi thị trường đều mất VPN trong lượt này: báo ngay 1 lần (không chờ 3 lượt), báo lại khi có lại.
     results = [json.loads(f.read_text()) for f in sorted(results_dir.glob("*.json"))]
@@ -683,21 +834,14 @@ def run_alert(results_dir: Path, state_path: Path, confirm_runs: int | None = No
         state["all_vpn_down"] = False
         sent.append("vpn:all-ok")
 
-    # Tin tóm tắt mỗi sáng: cho biết bot vẫn sống. Gửi ở lượt đầu tiên từ 8h (giờ VN) trở đi,
-    # để lịch chạy có trễ (không có lượt nào trong khung 8:00–8:59) thì vẫn có báo cáo.
-    vn_now = now.astimezone(dt.timezone(dt.timedelta(hours=7)))
+    # Báo cáo tổng hợp 8h sáng (khoảng 08:00 hôm trước -> bây giờ). Gửi ở lượt đầu tiên từ 8h trở đi,
+    # để lịch chạy có trễ thì vẫn có báo cáo.
+    vn_now = now.astimezone(VN_TZ)
     today = vn_now.date().isoformat()
     force = bool(os.environ.get("FORCE_DAILY"))
     if force or (vn_now.hour >= daily_hour_vn and state.get("last_daily") != today):
-        ms = state["markets"]
-        bad = [c for c, s in ms.items() if s.get("alerting")]
-        vpn = [c for c, s in ms.items() if s.get("vpn_fail_streak", 0) >= 3]
-        enabled = [c for c, m in cfg["markets"].items() if m.get("enabled", True)]
-        send(f"📋 <b>Báo cáo sáng {vn_now.strftime('%d/%m')}</b>\n"
-             f"Đang theo dõi {len(enabled)} thị trường.\n"
-             f"Đang có sự cố: {', '.join(bad) or 'không'}\n"
-             f"Lỗi VPN: {', '.join(vpn) or 'không'}")
-        send_album(report_album(results))
+        results = [json.loads(f.read_text()) for f in sorted(results_dir.glob("*.json"))]
+        send_daily(state, cfg, results, now)
         if not force:
             state["last_daily"] = today
         sent.append("daily")
