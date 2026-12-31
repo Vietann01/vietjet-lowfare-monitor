@@ -2167,6 +2167,88 @@
     }
    },
    "t": "2026-12-31T06:13:36+00:00"
+  },
+  {
+   "m": {
+    "AE": {
+     "s": "ok"
+    },
+    "AU": {
+     "s": "ok"
+    },
+    "CZ": {
+     "s": "ok"
+    },
+    "HK": {
+     "s": "ok"
+    },
+    "ID": {
+     "s": "ok"
+    },
+    "IN": {
+     "k": [
+      "block_few"
+     ],
+     "min": 3,
+     "n": 2,
+     "s": "bad"
+    },
+    "JP": {
+     "s": "ok"
+    },
+    "KH": {
+     "s": "ok"
+    },
+    "KR": {
+     "s": "ok"
+    },
+    "KZ": {
+     "k": [
+      "block_missing"
+     ],
+     "min": 3,
+     "n": 0,
+     "s": "bad"
+    },
+    "LK": {
+     "s": "ok"
+    },
+    "MM": {
+     "s": "na"
+    },
+    "MN": {
+     "s": "ok"
+    },
+    "MV": {
+     "s": "ok"
+    },
+    "MY": {
+     "k": [
+      "block_few"
+     ],
+     "min": 3,
+     "n": 2,
+     "s": "bad"
+    },
+    "PH": {
+     "s": "ok"
+    },
+    "SG": {
+     "k": [
+      "block_few"
+     ],
+     "min": 3,
+     "n": 2,
+     "s": "bad"
+    },
+    "TW": {
+     "s": "ok"
+    },
+    "VN": {
+     "s": "ok"
+    }
+   },
+   "t": "2026-12-31T07:13:07+00:00"
   }
  ],
  "last_daily": "2026-12-31",
@@ -2176,7 +2258,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:08:17+00:00",
+   "last_check": "2026-12-31T07:08:08+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2194,36 +2276,34 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:02:13+00:00",
+   "last_check": "2026-12-31T07:02:04+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
-    "BNE-SGN-AUD": 301.96,
-    "MEL-HAN-AUD": 333.26,
+    "HUI-HAN-AUD": 46.05,
     "MEL-SGN-AUD": 291.16,
-    "SGN-DAD-AUD": 36.96,
-    "SGN-SYD-AUD": 248.76
+    "SGN-PER-AUD": 199.54,
+    "SGN-SYD-AUD": 248.76,
+    "SGN-WSI-AUD": 236.75
    },
    "since": null,
    "vpn_fail_streak": 0
   },
   "CZ": {
-   "alerting": true,
-   "fail_streak": 1,
-   "kinds": [
-    "block_missing"
-   ],
-   "last_alert": "2026-12-31T05:13:48+00:00",
-   "last_check": "2026-12-31T06:08:16+00:00",
+   "alerting": false,
+   "fail_streak": 0,
+   "kinds": [],
+   "last_alert": null,
+   "last_check": "2026-12-31T07:08:00+00:00",
    "minor_sent": [],
-   "ok_streak": 1,
+   "ok_streak": 0,
    "prices": {
     "ALA-PRG-EUR": 199.05,
     "HAN-PRG-EUR": 274.36,
     "PRG-ALA-EUR": 194.28,
     "PRG-HAN-EUR": 2773.0
    },
-   "since": "2026-12-31T05:08:25+00:00",
+   "since": null,
    "vpn_fail_streak": 0
   },
   "HK": {
@@ -2231,7 +2311,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:10:38+00:00",
+   "last_check": "2026-12-31T07:10:05+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2247,7 +2327,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:02:16+00:00",
+   "last_check": "2026-12-31T07:02:07+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2261,12 +2341,12 @@
   },
   "IN": {
    "alerting": true,
-   "fail_streak": 37,
+   "fail_streak": 38,
    "kinds": [
     "block_few"
    ],
    "last_alert": "2026-12-31T06:13:36+00:00",
-   "last_check": "2026-12-31T06:01:30+00:00",
+   "last_check": "2026-12-31T07:01:21+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2281,15 +2361,17 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:01:30+00:00",
-   "minor_sent": [],
+   "last_check": "2026-12-31T07:01:20+00:00",
+   "minor_sent": [
+    "price_jump"
+   ],
    "ok_streak": 0,
    "prices": {
-    "HIJ-HAN-JPY": 12252.0,
+    "HIJ-HAN-JPY": 24935.0,
+    "HND-SGN-JPY": 20256.0,
     "KIX-HAN-JPY": 6280.0,
-    "KIX-SGN-JPY": 24935.0,
-    "NGO-HAN-JPY": 12252.0,
-    "NRT-HAN-JPY": 24935.0
+    "NGO-HAN-JPY": 9174.0,
+    "NRT-SGN-JPY": 15946.0
    },
    "since": null,
    "vpn_fail_streak": 0
@@ -2299,7 +2381,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:02:45+00:00",
+   "last_check": "2026-12-31T07:02:31+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2317,7 +2399,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:01:30+00:00",
+   "last_check": "2026-12-31T07:01:18+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2328,12 +2410,12 @@
   },
   "KZ": {
    "alerting": true,
-   "fail_streak": 220,
+   "fail_streak": 221,
    "kinds": [
     "block_missing"
    ],
    "last_alert": "2026-12-31T06:13:36+00:00",
-   "last_check": "2026-12-31T06:02:47+00:00",
+   "last_check": "2026-12-31T07:02:30+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {},
@@ -2345,7 +2427,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:09:07+00:00",
+   "last_check": "2026-12-31T07:08:40+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2363,7 +2445,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:13:35+00:00",
+   "last_check": "2026-12-31T07:13:06+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2374,14 +2456,14 @@
     "SYD-SGN-USD": 18.0
    },
    "since": null,
-   "vpn_fail_streak": 2
+   "vpn_fail_streak": 3
   },
   "MN": {
    "alerting": false,
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:09:07+00:00",
+   "last_check": "2026-12-31T07:08:43+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2399,7 +2481,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:09:07+00:00",
+   "last_check": "2026-12-31T07:08:43+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2414,12 +2496,12 @@
   },
   "MY": {
    "alerting": true,
-   "fail_streak": 73,
+   "fail_streak": 74,
    "kinds": [
     "block_few"
    ],
    "last_alert": "2026-12-31T06:13:36+00:00",
-   "last_check": "2026-12-31T06:10:36+00:00",
+   "last_check": "2026-12-31T07:08:09+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2434,7 +2516,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:02:16+00:00",
+   "last_check": "2026-12-31T07:02:07+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2449,12 +2531,12 @@
   },
   "SG": {
    "alerting": true,
-   "fail_streak": 6,
+   "fail_streak": 7,
    "kinds": [
     "block_few"
    ],
-   "last_alert": "2026-12-31T05:13:48+00:00",
-   "last_check": "2026-12-31T06:10:36+00:00",
+   "last_alert": "2026-12-31T07:13:07+00:00",
+   "last_check": "2026-12-31T07:10:07+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
@@ -2479,15 +2561,17 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:02:15+00:00",
-   "minor_sent": [],
+   "last_check": "2026-12-31T07:02:04+00:00",
+   "minor_sent": [
+    "price_jump"
+   ],
    "ok_streak": 0,
    "prices": {
-    "KHH-SGN-TWD": 3302.0,
-    "RMQ-HAN-TWD": 4195.0,
+    "RMQ-HAN-TWD": 497.0,
     "RMQ-SGN-TWD": 497.0,
+    "TPE-HAN-TWD": 1900.0,
     "TPE-PQC-TWD": 2537.0,
-    "TPE-SGN-TWD": 497.0
+    "TPE-SGN-TWD": 4195.0
    },
    "since": null,
    "vpn_fail_streak": 0
@@ -2497,7 +2581,7 @@
    "fail_streak": 0,
    "kinds": [],
    "last_alert": null,
-   "last_check": "2026-12-31T06:01:30+00:00",
+   "last_check": "2026-12-31T07:01:18+00:00",
    "minor_sent": [],
    "ok_streak": 0,
    "prices": {
